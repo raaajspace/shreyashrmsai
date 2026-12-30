@@ -40,6 +40,8 @@ interface HolaJoiningStepProps {
   onFileChange: (key: HolaFileKey, file: HolaUploadedFile | undefined) => void;
   onNavigateStep: (step: HolaStepId) => void;
   onSubmit: () => void;
+  submitting?:boolean;
+  submitError?:string;
 }
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024; // 4 MB limit for browser storage safety
@@ -178,6 +180,8 @@ export function HolaJoiningStep({
   onFileChange,
   onNavigateStep,
   onSubmit,
+  submitting=false,
+  submitError="",
 }: HolaJoiningStepProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [sameAddress, setSameAddress] = useState(false);
@@ -581,7 +585,7 @@ export function HolaJoiningStep({
             </span>
           </div>
           <span className="text-xs font-medium text-neutral-500">
-            Submits directly to Shreyas HR Drafts Queue
+            Submits securely to Shreyas HR
           </span>
         </div>
       </section>
@@ -600,80 +604,10 @@ export function HolaJoiningStep({
             </h2>
             <p className="mt-2 text-base text-neutral-600 leading-relaxed max-w-2xl">
               Fields marked with * are mandatory. Once submitted, your profile and uploaded
-              documents go directly into the HR Drafts queue for verification and Squad ID
+              documents go directly to HR for verification and Squad ID
               assignment.
             </p>
           </div>
-
-          {/* AI Fill from Resume / ID Document */}
-          <div className="rounded-2xl border border-[#D6155F]/20 bg-[#FFF5F8] p-5 sm:p-6">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D6155F] text-white">
-                  <Sparkles className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <h3 className="font-display text-base font-extrabold text-black">
-                    AI Auto-Fill from Resume or Document
-                  </h3>
-                  <p className="mt-0.5 text-xs sm:text-[13px] text-neutral-700 leading-snug">
-                    Upload your resume, CV, Aadhaar, or PAN (PDF, DOCX, JPG, or PNG — max 4 MB) to
-                    fill matching fields automatically. You can review and edit everything below.
-                  </p>
-                </div>
-              </div>
-              <div className="shrink-0">
-                <input
-                  ref={aiInputRef}
-                  type="file"
-                  accept=".pdf,.doc,.docx,image/*"
-                  className="sr-only"
-                  onChange={handleAiFillUpload}
-                />
-                <button
-                  type="button"
-                  disabled={aiScanning}
-                  onClick={() => aiInputRef.current?.click()}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-black px-5 text-xs sm:text-sm font-bold text-white transition-colors hover:bg-[#D6155F] disabled:opacity-60 whitespace-nowrap"
-                >
-                  {aiScanning ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      <span>Scanning…</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4" aria-hidden="true" />
-                      <span>Upload &amp; AI Fill</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-            {aiStatus && (
-              <p
-                role="status"
-                className={`mt-3 rounded-xl px-3.5 py-2 text-xs sm:text-[13px] font-semibold ${
-                  aiStatus.type === 'success'
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : 'bg-red-50 text-red-800 border border-red-200'
-                }`}
-              >
-                {aiStatus.message}
-              </p>
-            )}
-          </div>
-
-          {errorMsg && (
-            <div
-              ref={alertRef}
-              role="alert"
-              className="rounded-2xl bg-red-50 border border-red-200 px-5 py-4 text-sm font-semibold text-red-800 flex items-start gap-3"
-            >
-              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
 
           {/* 01. Personal Details */}
           <div className="pt-7 border-t border-black/[0.07]">
@@ -1348,16 +1282,17 @@ export function HolaJoiningStep({
               <span>Back to Policies</span>
             </button>
 
+            {submitError&&<p role="alert" className="text-red-700 text-sm">{submitError}</p>}
             <button
               type="submit"
-              disabled={!readyToSubmit}
+              disabled={!readyToSubmit||submitting}
               className={`group inline-flex items-center justify-center gap-4 pl-7 pr-2.5 py-2.5 rounded-2xl text-sm sm:text-base font-extrabold transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D6155F] ${
                 readyToSubmit
                   ? 'bg-black text-white shadow-[0_12px_28px_rgba(0,0,0,0.2)] hover:bg-[#D6155F] active:scale-[0.98]'
                   : 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
               }`}
             >
-              <span>Submit Enrollment</span>
+              <span>{submitting?"Submitting…":"Submit Enrollment"}</span>
               <span
                 aria-hidden="true"
                 className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform ${

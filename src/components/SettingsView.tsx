@@ -461,7 +461,7 @@ export function SettingsView({
             <SettingsBulkImportTab
               stagedRows={stagedImports}
               entities={entities}
-              defaultWorkingDays={defaults.defaultWorkingDays}
+              defaultWorkingDays={new Date(new Date().getFullYear(),new Date().getMonth()+1,0).getDate()}
               existingEmployees={employees}
               onAddStagedRows={onAddStagedImports}
               onUpdateStagedRow={onUpdateStagedImport}

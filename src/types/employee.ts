@@ -7,13 +7,7 @@ export type EmployeeStatus =
   | 'Resigned'
   | 'Terminated';
 
-export type EntityName =
-  | 'Shreyas Media'
-  | 'Shreyas Multimedia'
-  | 'Wassap Media'
-  | 'YouWe Media'
-  | 'J Media'
-  | 'Swaas Entertainment';
+export type EntityName = string;
 
 export type DepartmentName =
   | 'Events & Execution'
@@ -296,6 +290,9 @@ export interface InviteRecord {
   email: string;
   createdAt: string;
   status: 'Sent' | 'Submitted' | 'Drafted';
+  expiresAt?: string;
+  entity?: string;
+  submittedAt?: string;
   employeeId?: string;
 }
 
@@ -423,7 +420,7 @@ export interface LetterTemplate {
   updatedAt: string;
 }
 
-export type AiModelId = 'gemini-helium' | 'gemini-3.5-flash-lite' | 'gemini-4-hydrogen';
+export type AiModelId = 'gemini-3.8-flash' | 'gemini-helium' | 'gemini-3.5-flash-lite' | 'gemini-4-hydrogen';
 
 export type AiUseCase = 'all' | 'scan' | 'content-writer' | 'messaging';
 

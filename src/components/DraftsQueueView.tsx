@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { Employee, InviteRecord } from '../types/employee';
+import {inviteUrl,shareableInvite} from '../utils/holaApi';
 import { AvatarDP } from './AvatarDP';
 import {
   buildMailtoHref,
@@ -23,6 +24,8 @@ interface DraftsQueueViewProps {
   onOpenProfile: (employeeId: string) => void;
   onDeleteDraft: (employeeId: string) => void;
   onOpenInviteModal: () => void;
+  canInvite:boolean;
+  onReissue:(invite:InviteRecord)=>Promise<void>;
   onPreviewHola: (invite: InviteRecord) => void;
 }
 
@@ -32,14 +35,15 @@ export function DraftsQueueView({
   onOpenProfile,
   onDeleteDraft,
   onOpenInviteModal,
-  onPreviewHola,
+  canInvite,onReissue,onPreviewHola,
 }: DraftsQueueViewProps) {
+  const [error,setError]=useState('');
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const drafts = employees.filter((e) => e.status === 'Draft');
   const pendingInvites = invites.filter((inv) => inv.status === 'Sent');
 
   const copyLink = async (token: string) => {
-    const url = `${window.location.origin}/?hola=${encodeURIComponent(token)}`;
+    const url = inviteUrl(token);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedToken(token);
@@ -151,6 +155,7 @@ export function DraftsQueueView({
         )}
       </section>
 
+      {drafts.some(e=>e.sourceInviteToken)&&<p className="rounded-xl border bg-[#f8fafd] p-3 text-sm text-[#5f6368]">New online submissions are saved in MySQL. Pull or refresh the workspace before editing and saving if another administrator or candidate has updated it.</p>}
       {/* Sent Invites Pending Submission */}
       {pendingInvites.length > 0 && (
         <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
@@ -163,9 +168,10 @@ export function DraftsQueueView({
             </span>
           </div>
 
+          {error&&<p role="alert" className="text-red-700 text-sm">{error}</p>}
           <ul className="divide-y divide-[#f0f2f5]">
             {pendingInvites.map((inv) => {
-              const link = `${window.location.origin}/?hola=${encodeURIComponent(inv.token)}`;
+              const link = inviteUrl(inv.token);
               const firstName = inv.name.split(/\s+/)[0] || 'there';
               const msg = `HOLA ${firstName}! Shreyas Squad welcomes you. Please complete your enrollment here:\n\n${link}`;
               return (
@@ -180,15 +186,11 @@ export function DraftsQueueView({
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <span className="text-xs text-[#5f6368]">Public link disabled</span>
-                    <button
-                      type="button"
-                      onClick={() => onPreviewHola(inv)}
-                      className="inline-flex h-8 items-center gap-1 rounded-full bg-[#e8f0fe] px-3 text-[12.5px] font-medium text-[#0b57d0] hover:bg-[#d3e3fd]"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Open Hola</span>
-                    </button>
+                    {shareableInvite(inv)?<>
+                      <button onClick={()=>void copyLink(inv.token)} className="rounded-full bg-[#0b57d0] px-3 py-2 text-xs text-white">{copiedToken===inv.token?'Copied!':'Copy Link'}</button>
+                      <a href={link} target="_blank" rel="noopener noreferrer" className="rounded-full bg-[#e8f0fe] px-3 py-2 text-xs text-[#0b57d0]">Open Hola</a>
+                      <button onClick={()=>onPreviewHola(inv)} className="rounded-full border px-3 py-2 text-xs">Preview Hola</button>
+                    </>:<>{canInvite&&<button onClick={()=>{setError('');void onReissue(inv).catch(e=>setError(e.message));}} className="rounded-full border px-3 py-2 text-xs">Generate Fresh Link</button>}<span className="text-xs text-[#5f6368]">Link unavailable or expired</span></>}
                   </div>
                 </li>
               );

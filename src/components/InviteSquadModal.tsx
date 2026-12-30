@@ -22,15 +22,18 @@ import {
   DEPARTMENTS,
   buildMailtoHref,
   buildWhatsAppHref,
-  makeToken,
+
   readFileAsDataUrl,
 } from '../utils/hrms';
+import { inviteUrl } from '../utils/holaApi';
 import { ModalShell } from './profile/ProfileModals';
 
 interface InviteSquadModalProps {
   open: boolean;
   onClose: () => void;
-  onCreateInvite: (invite: InviteRecord) => void;
+  entities: string[];
+  defaultEntity: string;
+  onCreateInvite: (invite: {name:string;mobile:string;email:string;entity:string}) => Promise<InviteRecord>;
   onCreateDraft: (
     seed: {
       name: string;
@@ -39,15 +42,16 @@ interface InviteSquadModalProps {
       extracted?: Partial<Employee>;
       inviteToken?: string;
       sourceLabel: string;
+      entity?:string;
     }
-  ) => void;
+  ) => Promise<void>;
   onPreviewHola: (invite: InviteRecord) => void;
 }
 
 export function InviteSquadModal({
   open,
   onClose,
-  onCreateInvite,
+  entities, defaultEntity, onCreateInvite,
   onCreateDraft,
   onPreviewHola,
 }: InviteSquadModalProps) {
@@ -56,6 +60,9 @@ export function InviteSquadModal({
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [invite, setInvite] = useState<InviteRecord | null>(null);
+  const [entity,setEntity]=useState('');
+  const chosenEntity=entities.includes(entity)?entity:entities.includes(defaultEntity)?defaultEntity:entities[0]||'';
+  const [creating,setCreating]=useState(false);
   const [copied, setCopied] = useState(false);
 
   const [scanning, setScanning] = useState(false);
@@ -73,26 +80,14 @@ export function InviteSquadModal({
     onClose();
   };
 
-  const handleProceed = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !mobile.trim() || !email.trim()) return;
-    const record: InviteRecord = {
-      token: makeToken(),
-      name: name.trim(),
-      mobile: mobile.trim(),
-      email: email.trim(),
-      createdAt: new Date().toISOString(),
-      status: 'Sent',
-    };
-    setInvite(record);
-    onCreateInvite(record);
-    setStep('options');
+  const handleProceed = async (e: React.FormEvent) => {
+    e.preventDefault(); if(creating)return;
+    setCreating(true);setScanError('');
+    try{const record=await onCreateInvite({name:name.trim(),mobile:mobile.trim(),email:email.trim(),entity:chosenEntity});setInvite(record);setStep('options');}
+    catch(e){setScanError(e instanceof Error?e.message:'Unable to create invite.');}
+    finally{setCreating(false);}
   };
-
-  const inviteLink = invite
-    ? `${window.location.origin}/?hola=${encodeURIComponent(invite.token)}`
-    : '';
-
+  const inviteLink = invite ? inviteUrl(invite.token) : '';
   const firstName = (invite?.name || name).trim().split(/\s+/)[0] || 'there';
 
   const welcomeMessage = [
@@ -113,15 +108,16 @@ export function InviteSquadModal({
     }
   };
 
-  const handleManualFill = () => {
-    onCreateDraft({
+  const handleManualFill = async () => {
+    setCreating(true);setScanError('');try{await onCreateDraft({
+      entity:chosenEntity,
       name: invite?.name || name,
       mobile: invite?.mobile || mobile,
       email: invite?.email || email,
       inviteToken: invite?.token,
       sourceLabel: 'Manual Draft',
     });
-    resetAndClose();
+    resetAndClose();}catch(e){setScanError(e instanceof Error?e.message:'Unable to create draft.');}finally{setCreating(false);}
   };
 
   const handleAiFileSelected = async (file?: File) => {
@@ -217,7 +213,8 @@ export function InviteSquadModal({
         ...(ex.bankBranch ? { bankBranch: ex.bankBranch } : {}),
       };
 
-      onCreateDraft({
+      await onCreateDraft({
+        entity:chosenEntity,
         name: invite?.name || name,
         mobile: invite?.mobile || mobile,
         email: invite?.email || email,
@@ -245,10 +242,10 @@ export function InviteSquadModal({
       }
       subtitle={
         step === 'details'
-          ? 'Fill candidate details manually or via AI. Public onboarding is disabled during the secure rollout.'
+          ? 'Enter candidate details and select their entity.'
           : step === 'ai-upload'
             ? 'Upload JPEG, PNG, JPG, PDF, or DOCX — details are scanned into a Draft profile.'
-            : 'Preview Hola as an administrator, or continue with manual or AI fill.'
+            : 'Copy the secure invitation link or fill the profile internally.'
       }
       maxWidth="max-w-xl"
     >
@@ -292,6 +289,8 @@ export function InviteSquadModal({
             </div>
           </div>
 
+          <label className="block text-[13px]">Entity<select required value={chosenEntity} onChange={e=>setEntity(e.target.value)} className="mt-1 h-11 w-full rounded-xl border px-3">{entities.map(v=><option key={v}>{v}</option>)}</select></label>
+          {scanError&&<p role="alert" className="text-red-700 text-sm">{scanError}</p>}
           <div className="flex justify-end gap-2.5 pt-3">
             <button
               type="button"
@@ -301,10 +300,10 @@ export function InviteSquadModal({
               Cancel
             </button>
             <button
-              type="submit"
+              type="submit" disabled={creating||!chosenEntity}
               className="h-10 rounded-full bg-[#0b57d0] px-6 text-[14px] font-medium text-white hover:bg-[#0842a0]"
             >
-              Proceed
+              {creating?"Generating…":"Generate Invite Link"}
             </button>
           </div>
         </form>
@@ -313,7 +312,7 @@ export function InviteSquadModal({
       {step === 'options' && invite && (
         <div className="space-y-5">
           <div className="rounded-[16px] border border-[#d6dce4] bg-[#f8fafd] p-4 text-sm text-[#5f6368]">
-            Public invite links and sending are disabled. Admin preview and internal draft entry remain available.
+            <p>Single-use invitation, valid for 7 days. Share only with the intended candidate.</p><input readOnly value={inviteLink} aria-label="Invite link" className="mt-3 w-full rounded-lg border p-2"/><button type="button" onClick={handleCopy} className="mt-2 rounded-full bg-[#0b57d0] px-4 py-2 text-white">{copied?"Copied!":"Copy Link"}</button>
           </div>
           <div className="flex">
             <button
@@ -329,12 +328,13 @@ export function InviteSquadModal({
             </button>
           </div>
 
+          {scanError&&<p role="alert" className="text-red-700 text-sm">{scanError}</p>}
           <div className="border-t border-[#eceff3] pt-4">
             <p className="mb-3 text-[12.5px] font-medium text-[#5f6368]">Or add directly into Drafts / Queue</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={handleManualFill}
+                disabled={creating} onClick={handleManualFill}
                 className="flex items-center gap-3 rounded-[16px] border border-[#e5e8ec] p-4 text-left transition-colors hover:border-[#0b57d0] hover:bg-[#f8fafd]"
               >
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f0f4f9] text-[#1f1f1f]">
@@ -420,8 +420,7 @@ export function InviteSquadModal({
             </button>
             <button
               type="button"
-              disabled={scanning}
-              onClick={handleManualFill}
+              disabled={scanning||creating} onClick={handleManualFill}
               className="h-10 rounded-full px-5 text-[14px] font-medium text-[#0b57d0] hover:bg-[#e8f0fe] disabled:opacity-40"
             >
               Fill Manually Instead

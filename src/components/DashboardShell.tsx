@@ -13,11 +13,8 @@ import { DraftsQueueView } from './DraftsQueueView';
 import { EmployeeProfile } from './EmployeeProfile';
 import { FormalitiesView } from './FormalitiesView';
 import { GalaxyView } from './GalaxyView';
-import {
-  HolaOnboarding,
-  buildDocumentsFromHolaPayload,
-  type HolaSubmissionPayload,
-} from './HolaOnboarding';
+import { holaRequest, inviteUrl, shareableInvite, type InviteVersion, type InviteList } from '../utils/holaApi';
+import { blankEmployee } from '../utils/roleScope';
 import { InsurancesView } from './InsurancesView';
 import { InviteSquadModal } from './InviteSquadModal';
 import { LettersView } from './LettersView';
@@ -164,7 +161,7 @@ interface DashboardShellProps {
   roleName: string;
   permissions: PermissionKey[] | null;
   onSignOut: () => void;
-  scoped?: {workspaceKey:string;updatedAt:string;save:(patch:ScopePatch)=>Promise<void>;reload:()=>Promise<void>};
+  scoped?: {workspaceKey:string;updatedAt:string;save:(patch:ScopePatch)=>Promise<void>;reload:()=>Promise<void>;adoptVersion:(previous:string,next:string)=>void};
 }
 
 function loadEmployees(): Employee[] {
@@ -328,7 +325,7 @@ export function buildDraftEmployeeRecord(params: {
   return {
     id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     squadId: 'PENDING',
-    entity: ext.entity || 'Shreyas Media',
+    entity: ext.entity || '',
     department: ext.department || 'Events & Execution',
     designation: ext.designation || 'Pending Assignment',
     employmentType: ext.employmentType || 'Full-Time',
@@ -558,14 +555,14 @@ export function DashboardShell({
     if (activeCompany === 'ALL') return letterTemplates;
     const key = activeCompany.toLowerCase();
     return letterTemplates.filter(
-      (l) => l.entityScope === 'All Entities' || l.entityScope.toLowerCase() === key
+      (l) => (l.entityScope === 'ALL' || l.entityScope === 'All Entities') || l.entityScope.toLowerCase() === key
     );
   }, [activeCompany, letterTemplates]);
 
   const scopedInvites = useMemo(() => {
     if (activeCompany === 'ALL') return invites;
     const empIds = new Set(scopedEmployees.map((e) => e.id));
-    return invites.filter((inv) => !inv.employeeId || empIds.has(inv.employeeId));
+    return invites.filter((inv) => inv.entity ? inv.entity===activeCompany : !inv.employeeId || empIds.has(inv.employeeId));
   }, [activeCompany, invites, scopedEmployees]);
 
   const allowedViewIds = permissions
@@ -644,7 +641,7 @@ export function DashboardShell({
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTabId | undefined>(undefined);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
-  const [previewHolaInvite, setPreviewHolaInvite] = useState<InviteRecord | null>(null);
+
 
   const [directorySeedFilter, setDirectorySeedFilter] = useState<{
     key: number;
@@ -1012,19 +1009,28 @@ export function DashboardShell({
     }));
   };
 
-  const handleCreateInvite = (invite: InviteRecord) => {
-    setInvites((prev) => [invite, ...prev]);
+  const adoptInviteVersion = (r:InviteVersion) => {
+    setDbSyncPrefs(p=>p.lastSyncedAt===r.previousUpdatedAt?{...p,lastSyncedAt:r.updatedAt}:p);
+    scoped?.adoptVersion(r.previousUpdatedAt,r.updatedAt);
   };
-
-  const handleCreateDraft = (seed: {
+  const handleCreateInvite = async (details:{name:string;mobile:string;email:string;entity:string;replaceToken?:string}) => {
+    const r=await holaRequest<{invite:InviteRecord}&InviteVersion>('invites',details);
+    setInvites(prev=>[r.invite,...prev.filter(i=>i.token!==r.invite.token&&i.token!==details.replaceToken)]);
+    if(scopedBaseline.current){const old=(scopedBaseline.current.invites||[]) as InviteRecord[];scopedBaseline.current.invites=[r.invite,...old.filter(i=>i.token!==details.replaceToken&&i.token!==r.invite.token)];}
+    adoptInviteVersion(r);return r.invite;
+  };
+  const handleCreateDraft = async (seed: {
     name: string;
     mobile: string;
     email: string;
     extracted?: Partial<Employee>;
     inviteToken?: string;
-    sourceLabel: string;
+    sourceLabel: string; entity?:string;
   }) => {
-    const newDraft = buildDraftEmployeeRecord(seed);
+    const invite=invites.find(i=>i.token===seed.inviteToken);
+    if(invite&&invite.expiresAt&&invite.status==='Sent'){const r=await holaRequest<InviteVersion>('cancel',{token:invite.token});adoptInviteVersion(r);if(scopedBaseline.current)scopedBaseline.current.invites=((scopedBaseline.current.invites||[]) as InviteRecord[]).map(i=>i.token===invite.token?{...i,status:'Drafted'}:i);}
+    const entity=invite?.entity||seed.entity||entities[0]?.name||'';
+    const newDraft = buildDraftEmployeeRecord({...seed,extracted:{...seed.extracted,entity}});
     setEmployees((prev) => [newDraft, ...prev]);
     if (seed.inviteToken) {
       setInvites((prev) =>
@@ -1038,67 +1044,6 @@ export function DashboardShell({
     setActiveViewId('squad-drafts');
     setExpandedGroups((prev) => ({ ...prev, squad: true }));
     setSelectedEmployeeId(newDraft.id);
-  };
-
-  const handleHolaSubmit = (payload: HolaSubmissionPayload) => {
-    const newDraft = buildDraftEmployeeRecord({
-      name: `${payload.firstName} ${payload.lastName}`.trim(),
-      mobile: payload.phone,
-      email: payload.email,
-      inviteToken: payload.inviteToken,
-      sourceLabel: 'Hola Onboarding Form',
-      extracted: {
-        firstName: payload.firstName,
-        lastName: payload.lastName,
-        nickname: payload.nickname,
-        fatherName: payload.fatherName,
-        motherName: payload.motherName,
-        dob: payload.dob,
-        gender: payload.gender,
-        maritalStatus: payload.maritalStatus,
-        bloodGroup: payload.bloodGroup,
-        email: payload.email,
-        phone: payload.phone,
-        altPhone: payload.altPhone,
-        whatsapp: payload.whatsapp,
-        emergencyContactName: payload.emergencyContactName,
-        emergencyPhone: payload.emergencyPhone,
-        permanentAddress: payload.permanentAddress,
-        currentAddress: payload.currentAddress,
-        qualification: payload.qualification,
-        joiningDate: payload.joiningDate,
-        previousCompany: payload.previousCompany,
-        previousCtc: payload.previousCtc,
-        accountHolderName: payload.accountHolderName,
-        accountNumber: payload.accountNumber,
-        ifscCode: payload.ifscCode,
-        bankBranch: payload.bankBranch,
-        upiId: payload.upiId,
-        aadharNumber: payload.aadharNumber,
-        panNumber: payload.panNumber,
-        linkedin: payload.linkedin,
-        instagram: payload.instagram,
-        facebook: payload.facebook,
-        twitter: payload.twitter,
-        otherSocial: payload.otherSocial,
-        hobbies: payload.hobbies,
-        languagesKnown: payload.languagesKnown,
-        shirtSize: payload.shirtSize,
-        careerGoal: payload.careerGoal,
-        openBoxNote: payload.openBoxNote,
-        documents: buildDocumentsFromHolaPayload(payload),
-        dpDataUrl:
-          payload.regularPhoto?.fileDataUrl || payload.passportPhoto?.fileDataUrl || undefined,
-      },
-    });
-    setEmployees((prev) => [newDraft, ...prev]);
-    setInvites((prev) =>
-      prev.map((inv) =>
-        inv.token === payload.inviteToken
-          ? { ...inv, status: 'Submitted', employeeId: newDraft.id }
-          : inv
-      )
-    );
   };
 
   const handlePublishDraft = (
@@ -2542,7 +2487,7 @@ export function DashboardShell({
     appendWorkspaceLog(
       'Settings',
       'Defaults Updated',
-      `Org: ${next.organizationName}, Working days: ${next.defaultWorkingDays}, Cutoff: Day ${next.payrollCutoffDay}`
+      `Org: ${next.organizationName}`
     );
   };
 
@@ -2657,6 +2602,15 @@ export function DashboardShell({
 
   const scopedBaseline=useRef<Record<string,unknown>|null>(null);
   if(scoped&&!scopedBaseline.current)scopedBaseline.current=structuredClone(buildWorkspaceSnapshot().data);
+  useEffect(()=>{
+    if(activeViewId!=='squad-drafts'||(!hasPermission(permissions,'squad.invite')&&!hasPermission(permissions,'squad.publishDrafts')))return;
+    let live=true;let busy=false;
+    const refresh=async()=>{if(busy)return;busy=true;try{const r=await holaRequest<InviteList>('invites');if(!live)return;
+      setInvites(prev=>{const remote=new Map(r.invites.map(i=>[i.token,i]));return [...r.invites.map(i=>{const local=prev.find(x=>x.token===i.token);return i.status==='Drafted'&&local?.employeeId?{...i,employeeId:local.employeeId}:i;}),...prev.filter(i=>!remote.has(i.token)&&!i.expiresAt)];});
+      setEmployees(prev=>{const ids=new Set(prev.map(e=>e.id));const added=r.employees.filter(e=>!ids.has(e.id)).map(e=>({...blankEmployee(),...e}));if(scopedBaseline.current){const baseline=(scopedBaseline.current.employees||[]) as Employee[];scopedBaseline.current.employees=[...added,...baseline];scopedBaseline.current.invites=[...r.invites,...((scopedBaseline.current.invites||[]) as InviteRecord[]).filter(i=>!i.expiresAt)];}return added.length?[...added,...prev]:prev;});
+    }catch{}finally{busy=false;}};
+    void refresh();const timer=window.setInterval(refresh,15000);window.addEventListener('focus',refresh);return()=>{live=false;clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[activeViewId,permissions]);
   const [scopeSaving,setScopeSaving]=useState(false);
   const [scopeMessage,setScopeMessage]=useState('');
   const saveScoped=async()=>{
@@ -2970,22 +2924,6 @@ export function DashboardShell({
     window.dispatchEvent(new CustomEvent('shreyas-ai-llms-updated'));
   };
 
-  // Full-screen Hola preview mode when launched from Invite modal
-  if (previewHolaInvite) {
-    return (
-      <HolaOnboarding
-        invite={previewHolaInvite}
-        onSubmit={handleHolaSubmit}
-        isAdminPreview
-        onExitPreview={() => {
-          setPreviewHolaInvite(null);
-          setActiveViewId('squad-drafts');
-          setExpandedGroups((prev) => ({ ...prev, squad: true }));
-        }}
-      />
-    );
-  }
-
   return (
     <CustomFieldsProvider
       fields={customFields}
@@ -3269,6 +3207,7 @@ export function DashboardShell({
                     transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   >
                     <GalaxyView
+                      entityNames={scopedEntities.map(e=>e.name)}
                       username={username}
                       displayName={displayName}
                       roleName={roleName}
@@ -3324,7 +3263,9 @@ export function DashboardShell({
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
                       onDeleteDraft={handleDeleteDraft}
                       onOpenInviteModal={() => {if(hasPermission(permissions,'squad.invite'))setInviteModalOpen(true);}}
-                      onPreviewHola={(inv) => setPreviewHolaInvite(inv)}
+                      canInvite={hasPermission(permissions,'squad.invite')}
+                      onReissue={async inv=>{await handleCreateInvite({...inv,entity:entities.some(e=>e.name===inv.entity)?inv.entity!:entities[0]?.name||'',replaceToken:inv.token});}}
+                      onPreviewHola={(inv) => {window.open(inviteUrl(inv.token,true),'_blank','noopener,noreferrer');}}
                     />
                   </motion.div>
                 ) : activeViewId === 'squad-active' ||
@@ -3338,6 +3279,7 @@ export function DashboardShell({
                     transition={{ duration: 0.2 }}
                   >
                     <SquadDirectory
+                      entityNames={scopedEntities.map(e=>e.name)}
                       mode={
                         activeViewId === 'squad-active'
                           ? 'active'
@@ -3925,9 +3867,10 @@ export function DashboardShell({
         <InviteSquadModal
           open={inviteModalOpen}
           onClose={() => setInviteModalOpen(false)}
+          entities={entities.map(e=>e.name)} defaultEntity={activeCompany}
           onCreateInvite={handleCreateInvite}
           onCreateDraft={handleCreateDraft}
-          onPreviewHola={(inv) => setPreviewHolaInvite(inv)}
+          onPreviewHola={(inv) => {window.open(inviteUrl(inv.token,true),'_blank','noopener,noreferrer');}}
         />
 
         <UniversalSearchModal

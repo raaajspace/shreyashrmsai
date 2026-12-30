@@ -34,8 +34,6 @@ export function SettingsDefaultsTab({
     e.preventDefault();
     onUpdateDefaults({
       ...draftDefaults,
-      defaultWorkingDays: Math.max(1, Math.min(31, Number(draftDefaults.defaultWorkingDays) || 26)),
-      payrollCutoffDay: Math.max(1, Math.min(31, Number(draftDefaults.payrollCutoffDay) || 26)),
       defaultEmployeePf: Math.max(0, Number(draftDefaults.defaultEmployeePf) || 0),
       defaultEmployerPf: Math.max(0, Number(draftDefaults.defaultEmployerPf) || 0),
       defaultPt: Math.max(0, Number(draftDefaults.defaultPt) || 0),
@@ -160,42 +158,6 @@ export function SettingsDefaultsTab({
             />
           </div>
 
-          <div>
-            <label className="block text-[13px] font-medium text-[#444746]">
-              Default Working Days / Month
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={31}
-              value={draftDefaults.defaultWorkingDays}
-              onChange={(e) =>
-                setDraftDefaults((p) => ({
-                  ...p,
-                  defaultWorkingDays: Number(e.target.value),
-                }))
-              }
-              className="mt-1.5 h-10 w-full rounded-xl border border-[#dce2ea] px-3.5 text-[14px] outline-none focus:border-[#0b57d0] tabular-nums"
-            />
-          </div>
-          <div>
-            <label className="block text-[13px] font-medium text-[#444746]">
-              Payroll Cutoff Day (1–31)
-            </label>
-            <input
-              type="number"
-              min={1}
-              max={31}
-              value={draftDefaults.payrollCutoffDay}
-              onChange={(e) =>
-                setDraftDefaults((p) => ({
-                  ...p,
-                  payrollCutoffDay: Number(e.target.value),
-                }))
-              }
-              className="mt-1.5 h-10 w-full rounded-xl border border-[#dce2ea] px-3.5 text-[14px] outline-none focus:border-[#0b57d0] tabular-nums"
-            />
-          </div>
           <div>
             <label className="block text-[13px] font-medium text-[#444746]">
               Default Professional Tax (₹)

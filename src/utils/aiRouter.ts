@@ -9,24 +9,8 @@ export const AI_MODEL_CATALOG: Array<{
   tier: string;
   bestFor: string;
 }> = [
-  {
-    id: 'gemini-helium',
-    label: 'Gemini Helium (Fast Balanced)',
-    tier: 'Free Quota Friendly',
-    bestFor: 'Emails, WhatsApp messages, letters & general HR writing',
-  },
-  {
-    id: 'gemini-3.5-flash-lite',
-    label: 'Gemini 3.5 Flash-Lite (Ultra Fast)',
-    tier: 'High Throughput Free Quota',
-    bestFor: 'Quick fallback replies, short WhatsApp wishes & summaries',
-  },
-  {
-    id: 'gemini-4-hydrogen',
-    label: 'Gemini 4 Hydrogen (Smart Extraction)',
-    tier: 'Free Quota Friendly',
-    bestFor: 'Resumes, PDFs, insurance e-cards & detailed HR documents',
-  },
+  {id:'gemini-3.5-flash-lite',label:'Gemini 3.5 Flash-Lite',tier:'Fast text',bestFor:'HR messages, email, summaries'},
+  {id:'gemini-3.8-flash',label:'Gemini 3.8 Flash',tier:'Fallback & extraction',bestFor:'Document scanning and more complex writing'},
 ];
 
 export function createDefaultAiLlms(): AiLlmConfig[] {
@@ -34,9 +18,9 @@ export function createDefaultAiLlms(): AiLlmConfig[] {
   return [
     {
       id: 'ai-cfg-primary-helium',
-      name: 'Primary Writer — Helium',
+      name: 'Primary Writer — Flash-Lite',
       provider: 'Gemini',
-      model: 'gemini-helium',
+      model: 'gemini-3.5-flash-lite',
       priority: 1,
       enabled: true,
       useCase: 'all',
@@ -48,9 +32,9 @@ export function createDefaultAiLlms(): AiLlmConfig[] {
     },
     {
       id: 'ai-cfg-doc-hydrogen',
-      name: 'Document Scanner — Hydrogen',
+      name: 'Document Scanner — Flash',
       provider: 'Gemini',
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.8-flash',
       priority: 2,
       enabled: true,
       useCase: 'scan',
@@ -62,9 +46,9 @@ export function createDefaultAiLlms(): AiLlmConfig[] {
     },
     {
       id: 'ai-cfg-fallback-lite',
-      name: 'Fallback Reserve — Flash-Lite',
+      name: 'Fallback Reserve — Flash',
       provider: 'Gemini',
-      model: 'gemini-3.5-flash-lite',
+      model: 'gemini-3.8-flash',
       priority: 3,
       enabled: true,
       useCase: 'all',
@@ -88,6 +72,7 @@ export function loadAiLlmConfigs(): AiLlmConfig[] {
           const isNewDay = cfg.lastResetDate !== today;
           return {
             ...cfg,
+            model:cfg.model==='gemini-helium'?'gemini-3.5-flash-lite':cfg.model==='gemini-4-hydrogen'?'gemini-3.8-flash':cfg.model,
             requestsToday: isNewDay ? 0 : cfg.requestsToday || 0,
             lastResetDate: today,
             quotaStatus:
@@ -141,7 +126,7 @@ export function getActiveModelChain(useCase: AiUseCase): AiModelId[] {
 
   return uniqueModels.length > 0
     ? uniqueModels
-    : ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+    : ['gemini-3.5-flash-lite','gemini-3.8-flash'];
 }
 
 export function recordAiUsageTelemetry(params: {
@@ -204,13 +189,14 @@ export async function generateAiText(params: {
   const modelChain = getActiveModelChain(params.useCase || 'content-writer');
   const response = await fetch('/api/ai-generate', {
     method: 'POST',
+    signal:AbortSignal.timeout(42000),
     headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ShreyasHRMS' },
     body: JSON.stringify({
       prompt: params.prompt,
       systemInstruction: params.systemInstruction,
       modelChain,
     }),
-  });
+  }).catch(e=>{throw Error(e.name==='TimeoutError'||e.name==='AbortError'?'AI generation timed out. Try again or check the Gemini model and quota in Hostinger.':'Could not reach the HRMS AI service. Check connectivity.');});
   const body = (await response.json().catch(() => ({}))) as Partial<AiGenerateResponse> & {
     error?: string;
   };
@@ -218,7 +204,7 @@ export async function generateAiText(params: {
     modelUsed: body.modelUsed,
     fallbackTrail: body.fallbackTrail,
   });
-  if (!response.ok) {
+  if (!response.ok || !String(body.text||'').trim()) {
     throw new Error(body.error || 'Unable to generate content with configured AI models.');
   }
   return {

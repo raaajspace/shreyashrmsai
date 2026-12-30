@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
+import {PublicHola} from './components/PublicHola';
 import { ScopedDashboard } from './components/ScopedDashboard';
 import { DashboardShell } from './components/DashboardShell';
 import { LoginScreen } from './components/LoginScreen';
@@ -55,18 +56,7 @@ export default function App() {
     }
   };
 
-  // The legacy public flow trusted arbitrary invite tokens and wrote to browser
-  // storage. Keep admin-side preview available, but block public submissions
-  // until token validation, scoped storage and expiry are implemented.
-  if (new URLSearchParams(window.location.search).has('hola')) {
-    return <main className="flex min-h-screen items-center justify-center bg-[#f0f4f9] p-6">
-      <div className="w-full max-w-lg rounded-3xl bg-white p-8 text-center shadow-sm">
-        <h1 className="text-2xl font-medium">Onboarding temporarily unavailable</h1>
-        <p className="mt-3 text-[#5f6368]">Contact your HR team. Public onboarding links are disabled during the secure administrator-only rollout.</p>
-        <a href="/" className="mt-6 inline-block rounded-full bg-[#0b57d0] px-5 py-2 text-white">Return to sign in</a>
-      </div>
-    </main>;
-  }
+  if(window.location.pathname === '/hola' || window.location.pathname === '/hola/preview' || new URLSearchParams(window.location.search).has('hola')) return <PublicHola/>;
 
   if (checkingSession) {
     return <main className="flex min-h-screen items-center justify-center bg-[#f0f4f9] text-[#3c4043]" role="status">Checking secure session…</main>;

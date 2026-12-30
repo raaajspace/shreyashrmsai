@@ -14,7 +14,6 @@ import { AvatarDP } from './AvatarDP';
 import { GalaxyNotesWidget } from './GalaxyNotesWidget';
 import {
   DEPARTMENTS,
-  ENTITIES,
   buildWhatsAppHref,
   formatDateTime,
   formatShortDayMonth,
@@ -27,6 +26,7 @@ interface GalaxyViewProps {
   displayName?: string;
   roleName?: string;
   employees: Employee[];
+  entityNames: string[];
   reminders: AdminReminder[];
   onAddReminder: (item: Omit<AdminReminder, 'id' | 'createdAt' | 'updatedAt' | 'done'>) => void;
   onUpdateReminder: (
@@ -57,6 +57,7 @@ export function GalaxyView({
   displayName,
   roleName,
   employees,
+  entityNames,
   reminders,
   onAddReminder,
   onUpdateReminder,
@@ -115,7 +116,7 @@ export function GalaxyView({
 
   const maxDeptCount = Math.max(1, ...departmentCounts.map((d) => d.count));
 
-  const entityCounts = ENTITIES.map((entity) => ({
+  const entityCounts = entityNames.map((entity) => ({
     entity,
     count: activeEmployees.filter((e) => e.entity === entity).length,
   })).sort((a, b) => b.count - a.count);
