@@ -11,9 +11,11 @@ The insurance sample is a clearly fictional test document.
 ## Security scope (review before deploying)
 
 This is an administrator-only rollout, not a finished multi-user HR platform.
-The only login is the server-configured Super Admin. The browser's old default
-passcode, locally defined admin accounts and employee portal credentials are not
-valid server credentials. Public candidate links are disabled; internal
+The server-configured Super Admin can create additional **Full Access Admin**
+accounts after connecting Hostinger MySQL. They can access all workspace data,
+including payroll, but only the Super Admin can manage accounts. The browser's
+old default passcode, legacy local admin accounts and employee portal credentials
+are not valid server credentials. Public candidate links are disabled; internal
 manual/AI draft entry and administrator Hola preview remain available.
 Do not use real HR records until the operator has reviewed these limits.
 
@@ -31,14 +33,22 @@ Do not use real HR records until the operator has reviewed these limits.
   separate authenticated access gateway) before entering real HR records.
   Do not reuse the PIN from another system. Leading zeros are accepted.
 - All data and AI APIs, including AI scanning/generation and database read,
-  test, write and delete, requires the Super Admin session. Mutating requests
+  test, write and delete, require a verified administrator session. Mutating requests
   require a same-origin custom header. Only non-secret health/auth status and
   login/logout are publicly reachable. Public registration is always blocked.
-  Missing auth configuration fails closed.
+  Missing auth configuration fails closed. Additional administrators use
+  a 16–256 character password, salted scrypt hashes in a separate MySQL
+  account table, independent login throttling, and no public registration.
+  Owner-only account-management APIs never return password hashes. Each
+  protected request by an additional admin checks that the persisted account
+  still exists and matches the session revision. Revoking/recreating an account
+  invalidates previous sessions, including across processes. Already downloaded
+  local workspace copies cannot be remotely erased.
 - The backend enforces one provider, one workspace key and one table from
   server configuration. The browser cannot change those values or supply
   database credentials. Modern Supabase secret keys and legacy service-role
-  keys are supported.
+  keys are supported. Hostinger MySQL reads DATABASE_URL on the server and uses
+  parameter-bound SQL with a fixed table and workspace key.
 - Remote snapshots do not store or return the disabled legacy employee portal
   plaintext password. Existing backups or browser copies may still contain
   old credentials; keep them private and do not reuse them.
@@ -47,7 +57,8 @@ Do not use real HR records until the operator has reviewed these limits.
   not shared/public computers. Do not interpret browser sign-out as secure
   erasure of existing data.
 - Synchronization is whole-snapshot, not per-record transactional sync; by
-  default it is manual and auto-sync must be explicitly re-enabled each session.
+  default it is manual. MySQL uses manual sync and atomic stale-version rejection;
+  other providers require explicit opt-in to auto-sync each session.
   Use one editing device at a time, keep backups, and avoid conflicting writes.
   A push replaces the remote workspace snapshot. Pull replaces matching local
   records. A full production multi-user release needs record-level authorization,
@@ -92,7 +103,48 @@ but prevents login and protected API access. Older HRMS_ADMIN_USERNAME,
 HRMS_ADMIN_PASSWORD, HRMS_ADMIN_DISPLAY_NAME and HRMS_WORKSPACE_KEY remain
 compatible fallbacks; use the new names above for fresh deployments.
 
-4. Verify the deployed root and /api/health before linking a database. In
+4. **Recommended: Hostinger MySQL (included in eligible plans).** After
+   verifying the root and /api/health, open Hostinger → Databases →
+   Hostinger MySQL → Create (or Assign from plan). Hostinger provides the
+   private DATABASE_URL automatically. It should be a mysql:// URL using
+   the local host 127.0.0.1 and database credentials (URL-encoded as needed).
+   Do not expose, copy to GitHub, or send the URL in chat. The server adapter
+   deliberately accepts local MySQL only; external databases can use the
+   existing other providers. Keep the existing administrator configuration,
+   add the following settings, and redeploy:
+
+```dotenv
+DB_PROVIDER=mysql
+DB_WORKSPACE_KEY=shreyas-test
+MYSQL_TABLE=hrms_workspace_state
+```
+
+   In HRMS Settings → Database & Backup, refresh status, select Hostinger
+   MySQL, and click Test Connection. The server creates its workspace table
+   if absent; it does not overwrite existing rows during the test. Push
+   and Pull remain manual for MySQL. The first push can initialize an empty
+   workspace; if a snapshot already exists, pull it before saving. A stale
+   version is rejected; back up the browser copy and pull the latest version
+   before manually reconciling changes. Use a disposable test workspace and
+   fictional data first. The existing JSON
+   backup/restore format is unchanged. This is still snapshot storage; it
+   does not yet create separate relational employee/payroll tables.
+
+   **Add Admin:** Sign in as the configured Super Admin. Open Settings →
+   Roles & Permissions → Add Admin. Enter a name, unique username, and
+   a strong password of at least 16 characters; confirm that the account
+   will have access to every company, payroll record and document. The
+   server creates the separate `hrms_admin_accounts` table (the database
+   user must have CREATE, SELECT, INSERT and DELETE privileges). Do not use
+   that reserved table name for MYSQL_TABLE. Additional admins sign in with
+   their username and password on the same screen. The Super Admin still
+   uses their existing four-digit PIN. Revoke an account to end its sessions;
+   for password reset, revoke then recreate. Back up the account table
+   separately from workspace JSON. Legacy admin records are reference only.
+   Restricted-role or employee logins are not enabled. Do not grant full
+   access to anyone who should see only one company or module.
+
+   **Alternative: Supabase.** Verify the deployed root and /api/health before linking a database. In
    Hostinger's Node.js dashboard, use Databases → Connect → Supabase, select
    your intended project, and verify the following environment variables
    before redeploying. The wizard may not supply the application's
@@ -161,3 +213,12 @@ The local backend is Node.js file storage under .data by default, or the
 server-only HRMS_DATA_DIR if set. The folder must be protected and persistent.
 Build warnings about large chunks and an ineffective dynamic import are
 non-blocking; bundle optimization is a separate task.
+
+MySQL adapter and administrator tests cover URL validation, scoped prepared
+statements, creation, conflict protection, snapshot CRUD with a mock SQL driver,
+owner-only account creation, revocation, session validity, authentication limits,
+and fail-closed behavior with missing configuration. To run the opt-in actual engine integration test, set
+HRMS_MYSQL_TEST_URL to a **disposable local** MySQL database connection URL
+with permission to create/drop a randomly named test workspace table and create
+/remove isolated test admin rows, then run
+`npm test`. Never point automated testing at your live HR database.

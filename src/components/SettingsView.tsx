@@ -56,6 +56,7 @@ export type SettingsTabId =
 
 interface SettingsViewProps {
   initialTab?: SettingsTabId;
+  isOwner: boolean;
   permissions: PermissionKey[] | null;
   settings: AppSettings;
   defaults: WorkspaceDefaults;
@@ -243,6 +244,7 @@ const TAB_GROUPS: SettingsGroupName[] = [
 
 export function SettingsView({
   initialTab,
+  isOwner,
   permissions,
   settings,
   defaults,
@@ -481,13 +483,7 @@ export function SettingsView({
           {effectiveTab === 'ai-llms' && <SettingsAiLlmsTab />}
 
           {effectiveTab === 'roles' && (
-            <SettingsRolesTab
-              admins={admins}
-              entities={entities}
-              onAddAdmin={onAddAdmin}
-              onUpdateAdmin={onUpdateAdmin}
-              onDeleteAdmin={onDeleteAdmin}
-            />
+            <SettingsRolesTab admins={admins} isOwner={isOwner} />
           )}
 
           {effectiveTab === 'logs' && (

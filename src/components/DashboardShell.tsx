@@ -512,19 +512,9 @@ export function DashboardShell({
   const hasMountedAutoSyncRef = useRef(false);
   const suppressNextAutoSyncRef = useRef(false);
 
-  // Multi-company data separation: enforce admin's entityScope if assigned to a single company
-  const lockedCompanyName = useMemo(() => {
-    const admin = admins.find((a) => a.username.toLowerCase() === username.toLowerCase());
-    const rawScope = admin?.entityScope?.trim();
-    if (!rawScope || rawScope.toUpperCase() === 'ALL') return null;
-    const matched = entities.find(
-      (e) =>
-        e.name.toLowerCase() === rawScope.toLowerCase() ||
-        e.entityId.toLowerCase() === rawScope.toLowerCase() ||
-        e.id.toLowerCase() === rawScope.toLowerCase()
-    );
-    return matched ? matched.name : rawScope;
-  }, [admins, entities, username]);
+  // Both verified hosted roles have full access. Legacy browser admin
+  // records never determine server permissions or tenant scope.
+  const lockedCompanyName: string | null = null;
 
   const activeCompany = useMemo(() => {
     if (lockedCompanyName) return lockedCompanyName;
@@ -2816,7 +2806,7 @@ export function DashboardShell({
       suppressNextAutoSyncRef.current = false;
       return;
     }
-    if (!dbSyncPrefs.autoSync || dbSyncPrefs.preferredMode === 'browser-only') {
+    if (!dbSyncPrefs.autoSync || dbSyncPrefs.preferredMode === 'browser-only' || dbSyncPrefs.preferredMode === 'mysql') {
       return;
     }
     const mode = dbSyncPrefs.preferredMode;
@@ -3821,6 +3811,7 @@ export function DashboardShell({
                     transition={{ duration: 0.2 }}
                   >
                     <SettingsView
+                      isOwner={roleName === 'Super Admin'}
                       initialTab={settingsInitialTab}
                       permissions={permissions}
                       settings={settings}

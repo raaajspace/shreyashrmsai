@@ -7,6 +7,8 @@ import mammoth from 'mammoth';
 import { GoogleGenAI } from '@google/genai';
 import { randomBytes } from 'node:crypto';
 import { installAdminAuth } from './server/auth.ts';
+import { createMysqlStore } from './server/mysqlStore.ts';
+import { ADMIN_TABLE, createMysqlAdminStore } from './server/adminStore.ts';
 
 dotenv.config();
 
@@ -222,7 +224,28 @@ async function startServer() {
     next();
   });
   app.use('/api/auth/login', express.json({ limit: '8kb' }));
-  const auth = installAdminAuth(app, isProduction);
+  const DATA_DIR = process.env.HRMS_DATA_DIR ? path.resolve(process.env.HRMS_DATA_DIR) : path.resolve(__dirname, '.data');
+  const workspaceRaw = (process.env.DB_WORKSPACE_KEY || process.env.HRMS_WORKSPACE_KEY || '').trim() || 'shreyas-main';
+  const configuredProviderRaw = (process.env.DB_PROVIDER || '').trim().toLowerCase() || 'browser-only';
+  const tableRaw = ((['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) ? process.env.MYSQL_TABLE : process.env.SUPABASE_TABLE) || '').trim() || 'hrms_workspace_state';
+  const validWorkspace = /^[a-zA-Z0-9_-]{1,64}$/.test(workspaceRaw);
+  const validTable = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(tableRaw);
+  const knownProvider = ['mysql', 'hostinger-mysql', 'supabase', 'custom_rest', 'custom-rest', 'local', 'local-server', 'browser-only', 'none'].includes(configuredProviderRaw);
+  const scopeError = !validWorkspace || !validTable || !knownProvider ||
+    (['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) && tableRaw.toLowerCase() === ADMIN_TABLE);
+  // Invalid deployment settings disable all server-side storage operations,
+  // rather than crashing the app or silently writing into a fallback database.
+  const configuredWorkspace = validWorkspace ? workspaceRaw : 'shreyas-main';
+  const configuredTable = validTable ? tableRaw : 'hrms_workspace_state';
+  const configuredProvider = scopeError ? 'browser-only' : ['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) ? 'mysql' :
+    configuredProviderRaw === 'supabase' ? 'supabase' :
+    ['custom_rest', 'custom-rest'].includes(configuredProviderRaw) ? 'custom-rest' :
+    ['local', 'local-server'].includes(configuredProviderRaw) ? 'local-server' : 'browser-only';
+  if (scopeError) console.warn('HRMS database disabled: check DB_PROVIDER, DB_WORKSPACE_KEY and the provider table name.');
+  const mysqlStore = configuredProvider === 'mysql'
+    ? createMysqlStore(process.env.DATABASE_URL, configuredTable, configuredWorkspace) : null;
+  const adminStore = configuredProvider === 'mysql' ? createMysqlAdminStore(process.env.DATABASE_URL, configuredWorkspace) : null;
+  const auth = installAdminAuth(app, isProduction, adminStore);
   app.use('/api', auth.requireAdmin, auth.checkMutation, express.json({ limit: '15mb' }));
 
   app.post('/api/scan-resume', async (req, res) => {
@@ -580,34 +603,19 @@ async function startServer() {
   // and built-in confined Server File Store (.data/) for Hostinger/Node hosting.
   // Secrets stay strictly in server process.env; never accepted from browser UI.
   // ---------------------------------------------------------------------------
-  const DATA_DIR = process.env.HRMS_DATA_DIR ? path.resolve(process.env.HRMS_DATA_DIR) : path.resolve(__dirname, '.data');
-  const workspaceRaw = (process.env.DB_WORKSPACE_KEY || process.env.HRMS_WORKSPACE_KEY || '').trim() || 'shreyas-main';
-  const tableRaw = (process.env.SUPABASE_TABLE || '').trim() || 'hrms_workspace_state';
-  const configuredProviderRaw = (process.env.DB_PROVIDER || '').trim().toLowerCase() || 'browser-only';
-  const validWorkspace = /^[a-zA-Z0-9_-]{1,64}$/.test(workspaceRaw);
-  const validTable = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(tableRaw);
-  const knownProvider = ['supabase', 'custom_rest', 'custom-rest', 'local', 'local-server', 'browser-only', 'none'].includes(configuredProviderRaw);
-  const scopeError = !validWorkspace || !validTable || !knownProvider;
-  // Invalid deployment settings disable all server-side storage operations,
-  // rather than crashing the app or silently writing into a fallback database.
-  const configuredWorkspace = validWorkspace ? workspaceRaw : 'shreyas-main';
-  const configuredTable = validTable ? tableRaw : 'hrms_workspace_state';
-  const configuredProvider = scopeError ? 'browser-only' : configuredProviderRaw === 'supabase' ? 'supabase' :
-    ['custom_rest', 'custom-rest'].includes(configuredProviderRaw) ? 'custom-rest' :
-    ['local', 'local-server'].includes(configuredProviderRaw) ? 'local-server' : 'browser-only';
-  if (scopeError) console.warn('HRMS database disabled: check DB_PROVIDER, DB_WORKSPACE_KEY and SUPABASE_TABLE.');
+  const mysqlConfigMessage = 'Hostinger MySQL is not configured. Create or assign a database in Hostinger, verify DATABASE_URL (mysql://, local server), and redeploy.';
   const supabaseKey = () => String(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   const supabaseHeaders = (key: string): Record<string, string> => ({
     apikey: key,
     ...(key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` }),
   });
-  // Full-workspace snapshots are Super Admin-only. A client cannot select
+  // Full-workspace snapshots require a verified full-access administrator. A client cannot select
   // another workspace, provider or table even when using a valid session.
   app.use('/api/db', (req, res, next) => {
     if (req.method === 'GET' && req.path === '/status') return next();
     if (configuredProvider === 'browser-only') {
       res.status(503).json({ error: scopeError
-        ? 'Database disabled: correct DB_PROVIDER, DB_WORKSPACE_KEY and SUPABASE_TABLE in server environment variables.'
+        ? 'Database disabled: correct DB_PROVIDER, DB_WORKSPACE_KEY and the provider table name in server environment variables.'
         : 'No server database configured. Connect a database in Hostinger and set DB_PROVIDER before synchronizing.' });
       return;
     }
@@ -690,7 +698,7 @@ async function startServer() {
 
   const resolveActiveProvider = (
     requested?: unknown
-  ): 'supabase' | 'local-server' | 'custom-rest' | 'browser-only' => {
+  ): 'mysql' | 'supabase' | 'local-server' | 'custom-rest' | 'browser-only' => {
     return configuredProvider;
   };
 
@@ -744,7 +752,9 @@ async function startServer() {
         configuredEnvProvider: envProvider,
         supabaseConfigured: configuredProvider === 'supabase' && Boolean(supaUrl && supaKey),
         supabaseHost: supaUrl ? supaUrl.hostname : null,
-        supabaseTable: configuredTable,
+        supabaseTable: configuredTable, // legacy UI compatibility
+        tableName: configuredTable,
+        mysqlConfigured: Boolean(mysqlStore),
         workspaceKey: configuredWorkspace,
         customRestConfigured: configuredProvider === 'custom-rest' && Boolean(customUrl),
         customRestHost: customUrl ? customUrl.hostname : null,
@@ -767,6 +777,23 @@ async function startServer() {
       const tableName = parseTableName(req.body?.tableName);
       if (!workspaceKey || !tableName) {
         res.status(400).json({ ok: false, provider, latencyMs: 0, message: 'Invalid workspace key or table name.' });
+        return;
+      }
+
+      if (provider === 'mysql') {
+        if (!mysqlStore) {
+          res.status(503).json({ ok: false, provider, latencyMs: Date.now() - started, tableReady: false, message: mysqlConfigMessage });
+          return;
+        }
+        try {
+          const existingRecordAt = await mysqlStore.test();
+          res.json({ ok: true, provider, latencyMs: Date.now() - started, tableReady: true, existingRecordAt,
+            message: existingRecordAt ? 'Hostinger MySQL is connected. Existing workspace snapshot found.' :
+              'Hostinger MySQL is connected and the workspace table is ready for your first Push.' });
+        } catch {
+          res.status(502).json({ ok: false, provider, latencyMs: Date.now() - started, tableReady: false,
+            message: 'Could not connect to Hostinger MySQL or initialize its workspace table. Verify the assigned database and permissions.' });
+        }
         return;
       }
 
@@ -924,6 +951,13 @@ async function startServer() {
         return;
       }
 
+      if (provider === 'mysql') {
+        if (!mysqlStore) { res.status(503).json({ error: mysqlConfigMessage }); return; }
+        const record = await mysqlStore.read();
+        res.json(record ? { found: true, updatedAt: record.updatedAt, snapshot: withoutLegacyPortalPasswords(record.snapshot) } : { found: false });
+        return;
+      }
+
       if (provider === 'supabase') {
         const supaUrl = parseSafeHttpsUrl(process.env.SUPABASE_URL);
         const supaKey = supabaseKey();
@@ -1060,6 +1094,20 @@ async function startServer() {
       const serialized = JSON.stringify(snapshot);
       const bytes = Buffer.byteLength(serialized, 'utf-8');
 
+      if (provider === 'mysql') {
+        if (!mysqlStore) { res.status(503).json({ error: mysqlConfigMessage }); return; }
+        const expected = req.body?.expectedUpdatedAt;
+        if (expected !== null && (typeof expected !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(expected) || !Number.isFinite(Date.parse(expected)))) {
+          res.status(400).json({ error: 'Pull the current MySQL workspace before pushing changes.' }); return;
+        }
+        const savedAt = await mysqlStore.writeIfCurrent(serialized, expected);
+        if (!savedAt) {
+          res.status(409).json({ error: 'Another session has saved a different workspace version. Export your local backup, then pull the latest workspace before making changes.' }); return;
+        }
+        res.json({ ok: true, provider, updatedAt: savedAt, bytes });
+        return;
+      }
+
       if (provider === 'supabase') {
         const supaUrl = parseSafeHttpsUrl(process.env.SUPABASE_URL);
         const supaKey = supabaseKey();
@@ -1154,6 +1202,13 @@ async function startServer() {
       const tableName = parseTableName(req.query.tableName);
       if (!workspaceKey || !tableName) {
         res.status(400).json({ error: 'Invalid workspace key or table name.' });
+        return;
+      }
+
+      if (provider === 'mysql') {
+        if (!mysqlStore) { res.status(503).json({ error: mysqlConfigMessage }); return; }
+        await mysqlStore.remove();
+        res.json({ ok: true });
         return;
       }
 
