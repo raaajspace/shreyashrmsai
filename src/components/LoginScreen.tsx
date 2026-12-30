@@ -42,7 +42,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     if (submitting) return;
 
     const trimmedUser = username.trim();
-    const trimmedCode = passcode.trim();
+    const trimmedCode = passcode;
 
     let nextUserError = '';
     let nextCodeError = '';
@@ -50,8 +50,8 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     if (!trimmedUser) {
       nextUserError = 'Enter a username';
     }
-    if (!trimmedCode) {
-      nextCodeError = 'Enter a password';
+    if (!/^[0-9]{4}$/.test(trimmedCode)) {
+      nextCodeError = 'Enter your four-digit passcode';
     }
 
     if (nextUserError || nextCodeError) {
@@ -162,7 +162,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
                 </h1>
 
                 <p className="mt-3 max-w-[32ch] text-[15px] leading-[1.55] text-[#444746]">
-                  Sign in using the server-configured Super Admin account.
+                  Sign in using your Super Admin username and four-digit passcode.
                 </p>
                 <p className="mt-6 text-[13px] text-[#5f6368]">
                   Employee and limited-admin sign-ins are disabled during the secure rollout.
@@ -202,16 +202,19 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
 
                 <OutlinedField
                   inputRef={passcodeInputRef}
-                  label="Super Admin Password"
+                  label="4-digit Super Admin Passcode"
                   name="passcode"
                   type={showPasscode ? 'text' : 'password'}
                   autoComplete="current-password"
+                  inputMode="numeric"
+                  pattern="[0-9]{4}"
+                  maxLength={4}
                   value={passcode}
                   disabled={submitting}
                   error={passcodeError}
                   className={showPasscode ? 'tabular-nums tracking-[0.08em]' : 'tracking-[0.2em]'}
                   onChange={(e) => {
-                    setPasscode(e.target.value);
+                    setPasscode(e.target.value.replace(/[^0-9]/g, '').slice(0, 4));
                     if (passcodeError) setPasscodeError('');
                   }}
                   trailing={

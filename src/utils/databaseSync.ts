@@ -227,7 +227,7 @@ NODE_ENV=production
 GEMINI_API_KEY=your_gemini_api_key_here
 APP_URL=https://your-hrms-domain.example
 SUPER_ADMIN_USERNAME=your_admin_username
-SUPER_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
+SUPER_ADMIN_PASSWORD=REPLACE_WITH_YOUR_4_DIGIT_PASSCODE
 DB_WORKSPACE_KEY=shreyas-test
 
 # Supabase Database Connection
@@ -242,7 +242,7 @@ NODE_ENV=production
 GEMINI_API_KEY=your_gemini_api_key_here
 APP_URL=https://your-hrms-domain.example
 SUPER_ADMIN_USERNAME=your_admin_username
-SUPER_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
+SUPER_ADMIN_PASSWORD=REPLACE_WITH_YOUR_4_DIGIT_PASSCODE
 DB_WORKSPACE_KEY=shreyas-test
 
 # Custom REST Database Endpoint
@@ -255,7 +255,7 @@ NODE_ENV=production
 GEMINI_API_KEY=your_gemini_api_key_here
 APP_URL=https://your-hrms-domain.example
 SUPER_ADMIN_USERNAME=your_admin_username
-SUPER_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
+SUPER_ADMIN_PASSWORD=REPLACE_WITH_YOUR_4_DIGIT_PASSCODE
 DB_WORKSPACE_KEY=shreyas-test
 
 # Built-in Hostinger Server File Storage (.data/)
