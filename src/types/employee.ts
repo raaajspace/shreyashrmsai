@@ -9,14 +9,7 @@ export type EmployeeStatus =
 
 export type EntityName = string;
 
-export type DepartmentName =
-  | 'Events & Execution'
-  | 'Digital & Social'
-  | 'Creative & Production'
-  | 'PR & Promotions'
-  | 'Sales & BD'
-  | 'Finance & Accounts'
-  | 'HR & Operations';
+export type DepartmentName = string;
 
 export type Gender = 'Male' | 'Female' | 'Other';
 export type MaritalStatus = 'Single' | 'Married' | 'Others';
@@ -389,6 +382,7 @@ export type PermissionKey =
   | 'reimbursements.manage'
   | 'requests.manage'
   | 'settings.entities'
+  | 'settings.departments'
   | 'settings.roles'
   | 'settings.checklists'
   | 'settings.logs'

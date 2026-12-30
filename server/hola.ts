@@ -15,7 +15,7 @@ const optional=['previousCompany','previousCtc','linkedin','instagram','facebook
 const files: Record<string,string>={qualificationProof:'Qualification Proof',aadhaarUpload:'Aadhar Card',panUpload:'PAN Card',passportPhoto:'Passport Photo',regularPhoto:'Regular Photo'};
 const validDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 function toDraft(payload:Row,invite:Row,entity:string) {
- const result:any={...blankEmployee(),id:'draft-'+randomBytes(16).toString('hex'),squadId:'PENDING',entity,designation:'Pending Assignment',status:'Draft',sourceInviteToken:invite.token,dpColor:'#0b57d0'};
+ const result:any={...blankEmployee(),id:'draft-'+randomBytes(16).toString('hex'),squadId:'PENDING',entity,department:'',designation:'Pending Assignment',status:'Draft',sourceInviteToken:invite.token,dpColor:'#0b57d0'};
  for(const k of [...required,...optional])result[k]=text(payload[k],k.includes('Address')||['openBoxNote','careerGoal','hobbies'].includes(k)?2000:300);
  if(required.some(k=>!result[k])||!validDate(result.dob)||!validDate(result.joiningDate)||!/^\S+@\S+\.\S+$/.test(result.email)||result.phone.replace(/\D/g,'').length<10||result.whatsapp.replace(/\D/g,'').length<10)throw Error('Complete all required fields with valid contact details and dates.');
  const enums:Record<string,string[]>={gender:['Male','Female','Other'],maritalStatus:['Single','Married','Others'],bloodGroup:['A+','A-','B+','B-','AB+','AB-','O+','O-'],shirtSize:['XS','S','M','L','XL','XXL','XXXL']};

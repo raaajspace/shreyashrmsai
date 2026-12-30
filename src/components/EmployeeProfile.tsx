@@ -1,3 +1,4 @@
+import {useDepartmentSelection} from './DepartmentsContext';
 import type { PermissionKey } from '../types/employee';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -70,7 +71,7 @@ import {
 } from '../utils/insuranceUtils';
 import { isSafeImageOrDocUrl } from '../utils/settingsDefaults';
 import {
-  DEPARTMENTS,
+
   EMPLOYMENT_TYPES,
   ENTITIES,
   buildMailtoHref,
@@ -225,6 +226,7 @@ export function EmployeeProfile({
   const [pubDes, setPubDes] = useState(
     employee.designation === 'Pending Assignment' ? '' : employee.designation
   );
+  const departmentSelection=useDepartmentSelection();
   const [pubDept, setPubDept] = useState<DepartmentName>(employee.department);
   const [pubEntity, setPubEntity] = useState<EntityName>(entities.find(e=>e.name===employee.entity)?.name || entities[0]?.name || "");
   const [pubType, setPubType] = useState<EmploymentType>(employee.employmentType);
@@ -285,6 +287,7 @@ export function EmployeeProfile({
 
   const handleSaveSection = (sectionName: string) => {
     if(!can('profile.editPersonal')) return;
+    if((draft.department!==employee.department||draft.entity!==employee.entity)&&!departmentSelection.valid(draft.entity,draft.department)){showToast('Choose an active department for this entity.');return;}
     onUpdateFields(employee.id, draft, sectionName);
     setEditing(false);
     showToast(`${sectionName} saved`);
@@ -591,6 +594,7 @@ export function EmployeeProfile({
             </div>
             <button
               type="button"
+              disabled={!departmentSelection.valid(pubEntity,pubDept)}
               onClick={() => {
                 onPublishDraft(employee.id, {
                   squadId: pubSquadId.trim() || nextSquadId,
@@ -625,12 +629,14 @@ export function EmployeeProfile({
             <div>
               <label className="text-[12px] font-medium text-[#444746]">Department</label>
               <select value={pubDept} onChange={(e) => setPubDept(e.target.value as DepartmentName)} className={inputClass}>
-                {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                <option value="">Select department</option>
+                {departmentSelection.options(pubEntity).map(d=><option key={d} value={d}>{d}</option>)}
+                {pubDept&&!departmentSelection.valid(pubEntity,pubDept)&&<option value={pubDept} disabled>{pubDept} (unavailable)</option>}
               </select>
             </div>
             <div>
               <label className="text-[12px] font-medium text-[#444746]">Entity</label>
-              <select value={pubEntity} onChange={(e) => setPubEntity(e.target.value as EntityName)} className={inputClass}>
+              <select value={pubEntity} onChange={(e) => {setPubEntity(e.target.value as EntityName);if(!departmentSelection.valid(e.target.value,pubDept))setPubDept('');}} className={inputClass}>
                 {Array.from(
                   new Set([
                     ...entities.map((ent) => ent.name),
@@ -939,7 +945,7 @@ export function EmployeeProfile({
                     <select
                       value={draft.entity}
                       onChange={(e) =>
-                        setDraft((p) => ({ ...p, entity: e.target.value as EntityName }))
+                        setDraft((p) => ({ ...p, entity: e.target.value as EntityName,department:departmentSelection.valid(e.target.value,p.department)?p.department:'' }))
                       }
                       className={inputClass}
                     >
@@ -972,7 +978,9 @@ export function EmployeeProfile({
                       }
                       className={inputClass}
                     >
-                      {DEPARTMENTS.map((dept) => (
+                      <option value="">Select department</option>
+                      {draft.department&&!departmentSelection.valid(draft.entity,draft.department)&&<option value={draft.department}>{draft.department} (current / unavailable)</option>}
+                      {departmentSelection.options(draft.entity).map((dept) => (
                         <option key={dept} value={dept}>
                           {dept}
                         </option>

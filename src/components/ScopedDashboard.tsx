@@ -1,3 +1,4 @@
+import {DEPARTMENTS_STORAGE_KEY,resolveDepartments} from '../utils/departments';
 import { useEffect, useState } from 'react';
 import type { ActiveSession } from '../utils/authApi';
 import { API_HEADERS, readApiJson } from '../utils/authApi';
@@ -26,6 +27,7 @@ function seed(w:ScopedWorkspace){
   for(const [field,key] of Object.entries(KEYS))cache[key]=data[field]??(field==='settings'?DEFAULT_APP_SETTINGS:['workspaceDefaults','payslipTemplate','sharedPayrollDrafts','customFieldValues'].includes(field)?{}:[]);
   cache[KEYS.employees]=(Array.isArray(data.employees)?data.employees:[]).map(e=>({...blankEmployee(),...e}));
   cache[KEYS.entities]=(Array.isArray(data.entities)?data.entities:[]).map(e=>({phone:'',email:'',description:'',remarks:'',createdAt:'',updatedAt:'',...e}));
+  cache[DEPARTMENTS_STORAGE_KEY]=resolveDepartments(data.departments,Array.isArray(data.employees)?data.employees:[]);
   enterScopedStorage(cache);
 }
 export async function scopedRequest(patch?:ScopePatch,expectedUpdatedAt?:string):Promise<ScopedWorkspace>{

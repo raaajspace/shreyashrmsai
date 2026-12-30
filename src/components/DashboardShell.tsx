@@ -1,3 +1,5 @@
+import {DepartmentsProvider} from './DepartmentsContext';
+import {DEPARTMENTS_STORAGE_KEY,resolveDepartments,validateDepartmentUpdate,renameAssignedDepartments,renameStagedDepartments,isAssignableDepartment,type DepartmentRecord} from '../utils/departments';
 import { workspaceStorage } from '../utils/workspaceStorage';
 import { createScopedPatch, type ScopePatch } from '../utils/roleScope';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -326,7 +328,7 @@ export function buildDraftEmployeeRecord(params: {
     id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     squadId: 'PENDING',
     entity: ext.entity || '',
-    department: ext.department || 'Events & Execution',
+    department: ext.department || '',
     designation: ext.designation || 'Pending Assignment',
     employmentType: ext.employmentType || 'Full-Time',
     status: 'Draft',
@@ -440,6 +442,7 @@ export function DashboardShell({
   const [entities, setEntities] = useState<EntityRecord[]>(() =>
     loadJsonArray(ENTITIES_STORAGE_KEY, createDefaultEntities)
   );
+  const [departments,setDepartments]=useState<DepartmentRecord[]>(()=>loadJsonArray(DEPARTMENTS_STORAGE_KEY,()=>resolveDepartments(undefined,employees)));
   const [admins, setAdmins] = useState<AdminUser[]>(() =>
     loadJsonArray(ADMINS_STORAGE_KEY, () => [])
   );
@@ -592,6 +595,7 @@ export function DashboardShell({
         if (hasPermission(permissions, 'formalities.exit')) set.add('formalities-exit');
         if (
           hasPermission(permissions, 'settings.entities') ||
+          hasPermission(permissions, 'settings.departments') ||
           hasPermission(permissions, 'settings.database') ||
           hasPermission(permissions, 'settings.roles') ||
           hasPermission(permissions, 'settings.checklists') ||
@@ -733,6 +737,8 @@ export function DashboardShell({
       // Ignore quota errors
     }
   }, [entities]);
+
+  useEffect(()=>{try{workspaceStorage.setItem(DEPARTMENTS_STORAGE_KEY,JSON.stringify(departments));}catch{}},[departments]);
 
   useEffect(() => {
     try {
@@ -1030,7 +1036,8 @@ export function DashboardShell({
     const invite=invites.find(i=>i.token===seed.inviteToken);
     if(invite&&invite.expiresAt&&invite.status==='Sent'){const r=await holaRequest<InviteVersion>('cancel',{token:invite.token});adoptInviteVersion(r);if(scopedBaseline.current)scopedBaseline.current.invites=((scopedBaseline.current.invites||[]) as InviteRecord[]).map(i=>i.token===invite.token?{...i,status:'Drafted'}:i);}
     const entity=invite?.entity||seed.entity||entities[0]?.name||'';
-    const newDraft = buildDraftEmployeeRecord({...seed,extracted:{...seed.extracted,entity}});
+    const department=seed.extracted?.department&&isAssignableDepartment(departments,entities,entity,seed.extracted.department)?seed.extracted.department:'';
+    const newDraft = buildDraftEmployeeRecord({...seed,extracted:{...seed.extracted,entity,department}});
     setEmployees((prev) => [newDraft, ...prev]);
     if (seed.inviteToken) {
       setInvites((prev) =>
@@ -1064,6 +1071,7 @@ export function DashboardShell({
       portalEnabled?: boolean;
     }
   ) => {
+    if(!isAssignableDepartment(departments,entities,publishData.entity,publishData.department)){window.alert('Choose an active department for this entity.');return;}
     setEmployees((prev) =>
       prev.map((emp) => {
         if (emp.id !== employeeId) return emp;
@@ -1311,6 +1319,8 @@ export function DashboardShell({
     section: string,
     summary?: string
   ) => {
+    const current=employees.find(e=>e.id===employeeId);
+    if(current&&(patch.department!==undefined&&patch.department!==current.department||patch.entity!==undefined&&patch.entity!==current.entity)&&!isAssignableDepartment(departments,entities,patch.entity??current.entity,patch.department??current.department)){window.alert('Choose an active department for this entity.');return;}
     setEmployees((prev) =>
       prev.map((emp) => {
         if (emp.id !== employeeId) return emp;
@@ -2041,6 +2051,8 @@ export function DashboardShell({
     employeeId: string,
     rev: Omit<DesignationRevision, 'id' | 'updatedBy'>
   ) => {
+    const current=employees.find(e=>e.id===employeeId);
+    if((current?.department!==rev.newDepartment||current?.entity!==rev.newEntity)&&!isAssignableDepartment(departments,entities,rev.newEntity,rev.newDepartment)){window.alert('Choose an active department for this entity.');return;}
     setEmployees((prev) =>
       prev.map((emp) =>
         emp.id !== employeeId
@@ -2301,6 +2313,15 @@ export function DashboardShell({
     ]);
   };
 
+  const handleUpdateDepartments=(raw:DepartmentRecord[])=>{
+    if(!hasPermission(permissions,'settings.departments'))throw Error('Department management permission required.');
+    const next=validateDepartmentUpdate(departments,raw,employees,entities,stagedImports);
+    setEmployees(prev=>renameAssignedDepartments(prev,departments,next));
+    setStagedImports(prev=>renameStagedDepartments(prev,departments,next));
+    setDepartments(next);
+    appendWorkspaceLog('Teams & Departments','Departments Updated','Department directory and current assignments updated.');
+  };
+
   const handleAddEntity = (entity: Omit<EntityRecord, 'id' | 'createdAt' | 'updatedAt'>) => {
     const now = new Date().toISOString();
     setEntities((prev) => [
@@ -2524,6 +2545,7 @@ export function DashboardShell({
     const sentMeta = new Map<string, { employeeId: string; squadId: string }>();
 
     for (const row of toPublish) {
+      if(!isAssignableDepartment(departments,entities,row.data.entity,row.data.department))continue;
       let squadId = row.data.squadId.trim().toUpperCase();
       if (!squadId && autoAssignIds) {
         squadId = generateNextSquadId(workingEmployeeList);
@@ -2580,6 +2602,7 @@ export function DashboardShell({
       festivals,
       reminders,
       entities,
+      departments,
       workspaceLogs,
       internalNotes,
       ktItems,
@@ -2641,6 +2664,7 @@ export function DashboardShell({
     if (Array.isArray(d.festivals)) setFestivals(d.festivals as Festival[]);
     if (Array.isArray(d.reminders)) setReminders(d.reminders as AdminReminder[]);
     if (Array.isArray(d.entities)) setEntities(d.entities as EntityRecord[]);
+    setDepartments(resolveDepartments(d.departments,Array.isArray(d.employees)?d.employees as Employee[]:employees));
     if (Array.isArray(d.workspaceLogs)) setWorkspaceLogs(d.workspaceLogs as WorkspaceLogEntry[]);
     if (Array.isArray(d.internalNotes)) setInternalNotes(d.internalNotes as InternalHrNote[]);
     if (Array.isArray(d.ktItems)) setKtItems(d.ktItems as HrKtItem[]);
@@ -2724,6 +2748,7 @@ export function DashboardShell({
     setSelectedCompanyFilter('ALL');
 
     if (options.mode === 'complete') {
+      setDepartments([]);
       setEntities([]);
       setFestivals([]);
       setKtItems([]);
@@ -2812,6 +2837,7 @@ export function DashboardShell({
     festivals,
     reminders,
     entities,
+    departments,
     internalNotes,
     ktItems,
     workspaceDefaults,
@@ -2847,7 +2873,7 @@ export function DashboardShell({
       actorName: displayName || username,
     });
 
-    setEmployees(bundle.employees);
+    setEmployees(bundle.employees.map(e=>employees.some(old=>old.id===e.id)||isAssignableDepartment(departments,bundle.entities,e.entity,e.department)?e:{...e,department:departments.find(d=>d.active&&(!d.entityId||bundle.entities.some(ent=>ent.id===d.entityId&&ent.name===e.entity)))?.name||''}));
     setManagedAssets(bundle.assets);
     setContacts(bundle.contacts);
     setEntities(bundle.entities);
@@ -2894,6 +2920,7 @@ export function DashboardShell({
     setReminders(createDefaultReminders());
     setReadNotifIds([]);
     setEntities(createDefaultEntities());
+    setDepartments(resolveDepartments(undefined,fresh));
     setInternalNotes(createDefaultInternalNotes());
     setKtItems(createDefaultHrKtItems());
     setWorkspaceDefaults(DEFAULT_WORKSPACE_DEFAULTS);
@@ -2925,6 +2952,7 @@ export function DashboardShell({
   };
 
   return (
+    <DepartmentsProvider departments={departments} entities={entities}>
     <CustomFieldsProvider
       fields={customFields}
       values={customFieldValues}
@@ -3207,6 +3235,7 @@ export function DashboardShell({
                     transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   >
                     <GalaxyView
+                      departmentEntity={activeCompany}
                       entityNames={scopedEntities.map(e=>e.name)}
                       username={username}
                       displayName={displayName}
@@ -3280,6 +3309,7 @@ export function DashboardShell({
                   >
                     <SquadDirectory
                       entityNames={scopedEntities.map(e=>e.name)}
+                      departmentEntity={activeCompany}
                       mode={
                         activeViewId === 'squad-active'
                           ? 'active'
@@ -3766,6 +3796,8 @@ export function DashboardShell({
                     transition={{ duration: 0.2 }}
                   >
                     <SettingsView
+                      departments={departments} onUpdateDepartments={handleUpdateDepartments}
+                      departmentEmployees={employees} departmentEntities={entities}
                       isOwner={roleName === 'Super Admin'}
                       initialTab={settingsInitialTab}
                       permissions={permissions}
@@ -3908,5 +3940,6 @@ export function DashboardShell({
           )}
       </motion.div>
     </CustomFieldsProvider>
+    </DepartmentsProvider>
   );
 }

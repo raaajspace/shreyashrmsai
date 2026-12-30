@@ -1,3 +1,5 @@
+import {useDepartments} from './DepartmentsContext';
+import {departmentFilterNames} from '../utils/departments';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -13,7 +15,7 @@ import type { AdminReminder, DepartmentName, Employee, EntityName } from '../typ
 import { AvatarDP } from './AvatarDP';
 import { GalaxyNotesWidget } from './GalaxyNotesWidget';
 import {
-  DEPARTMENTS,
+
   buildWhatsAppHref,
   formatDateTime,
   formatShortDayMonth,
@@ -27,6 +29,7 @@ interface GalaxyViewProps {
   roleName?: string;
   employees: Employee[];
   entityNames: string[];
+  departmentEntity?:string;
   reminders: AdminReminder[];
   onAddReminder: (item: Omit<AdminReminder, 'id' | 'createdAt' | 'updatedAt' | 'done'>) => void;
   onUpdateReminder: (
@@ -57,7 +60,7 @@ export function GalaxyView({
   displayName,
   roleName,
   employees,
-  entityNames,
+  entityNames,departmentEntity,
   reminders,
   onAddReminder,
   onUpdateReminder,
@@ -109,10 +112,11 @@ export function GalaxyView({
     .filter((item) => item.daysUntil <= 45 && item.yearsCompleting >= 1)
     .sort((a, b) => a.daysUntil - b.daysUntil);
 
-  const departmentCounts = DEPARTMENTS.map((dept) => ({
+  const {departments,entities}=useDepartments();
+  const departmentCounts = departmentFilterNames(departments,entities,activeEmployees,departmentEntity).map((dept) => ({
     dept,
     count: activeEmployees.filter((e) => e.department === dept).length,
-  })).sort((a, b) => b.count - a.count);
+  }));
 
   const maxDeptCount = Math.max(1, ...departmentCounts.map((d) => d.count));
 

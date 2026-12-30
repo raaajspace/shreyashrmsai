@@ -1,4 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import {useDepartments} from './DepartmentsContext';
+import {departmentFilterNames} from '../utils/departments';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -160,6 +162,8 @@ export function PayrollGeneratorView({
     getCalendarDaysInMonth(defaultMonthValue())
   );
   const [search, setSearch] = useState('');
+  const {departments,entities:departmentEntities}=useDepartments();
+  const [departmentFilter,setDepartmentFilter]=useState('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'Full-Time' | 'Freelance' | 'Intern'>('ALL');
   const [moderationFilter, setModerationFilter] = useState<'ALL' | ModerationState>('ALL');
   const [uploadSummary, setUploadSummary] = useState<ParsedSalaryFileResult | null>(null);
@@ -446,9 +450,11 @@ export function PayrollGeneratorView({
     return new Set(partitionedEligible.newAdditions.map((e) => e.id));
   }, [partitionedEligible.newAdditions]);
 
+  useEffect(()=>setDepartmentFilter('ALL'),[selectedEntityName]);
   const filteredEmployees = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orderedEligibleEmployees.filter((emp) => {
+      if(departmentFilter!=='ALL'&&emp.department!==departmentFilter)return false;
       if (typeFilter !== 'ALL' && emp.employmentType !== typeFilter) return false;
       if (moderationFilter !== 'ALL') {
         const st = getRow(emp).moderationStatus || 'pending';
@@ -460,7 +466,7 @@ export function PayrollGeneratorView({
         .includes(q);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderedEligibleEmployees, search, typeFilter, moderationFilter, rowMap, monthValue, totalDays]);
+  }, [orderedEligibleEmployees, search, typeFilter, departmentFilter,moderationFilter, rowMap, monthValue, totalDays]);
 
   const filteredExisting = useMemo(
     () => filteredEmployees.filter((emp) => !newAdditionIdSet.has(emp.id)),
@@ -1022,6 +1028,14 @@ export function PayrollGeneratorView({
                   <option value="Full-Time">Full-Time</option>
                   <option value="Freelance">Freelance</option>
                   <option value="Intern">Intern</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-medium text-[#5f6368]">Department</label>
+                <select value={departmentFilter} onChange={e=>setDepartmentFilter(e.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-[#dce2ea] bg-white px-3 text-[13.5px]">
+                  <option value="ALL">All departments</option>
+                  {departmentFilterNames(departments,departmentEntities,eligibleEmployees,selectedEntityName).map(d=><option key={d} value={d}>{d}</option>)}
                 </select>
               </div>
 

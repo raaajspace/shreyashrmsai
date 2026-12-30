@@ -288,7 +288,8 @@ export const ENTITIES: readonly string[] = [
   'Swaas Entertainment',
 ] as const;
 
-export const DEPARTMENTS = [
+// Legacy defaults for migrating workspaces created before the editable department master.
+export const DEPARTMENTS: readonly string[] = [
   'Events & Execution',
   'Digital & Social',
   'Creative & Production',

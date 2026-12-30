@@ -1,3 +1,6 @@
+import type {DepartmentRecord} from '../utils/departments';
+import {SettingsDepartmentsTab} from './settings/SettingsDepartmentsTab';
+import {Users} from 'lucide-react';
 import { canBulkImport } from '../utils/rolePermissions';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
@@ -44,6 +47,7 @@ import { SettingsRolesTab } from './settings/SettingsRolesTab';
 
 export type SettingsTabId =
   | 'entities'
+  | 'departments'
   | 'custom-fields'
   | 'database'
   | 'bulk-import'
@@ -62,6 +66,10 @@ interface SettingsViewProps {
   settings: AppSettings;
   defaults: WorkspaceDefaults;
   entities: EntityRecord[];
+  departments:DepartmentRecord[];
+  departmentEmployees:Employee[];
+  departmentEntities:EntityRecord[];
+  onUpdateDepartments:(next:DepartmentRecord[])=>void;
   admins: AdminUser[];
   workspaceLogs: WorkspaceLogEntry[];
   employees: Employee[];
@@ -150,6 +158,7 @@ const ALL_TABS: SettingsTabDef[] = [
     icon: Building2,
     permission: 'settings.entities',
   },
+  {id:'departments',label:'Teams & Departments',shortDesc:'Departments & team heads',group:'Organization & Fields',icon:Users,permission:'settings.departments'},
   {
     id: 'custom-fields',
     label: 'Custom Fields',
@@ -248,6 +257,7 @@ export function SettingsView({
   settings,
   defaults,
   entities,
+  departments,onUpdateDepartments,departmentEmployees,departmentEntities,
   admins,
   workspaceLogs,
   employees,
@@ -441,6 +451,8 @@ export function SettingsView({
               onDeleteEntity={onDeleteEntity}
             />
           )}
+
+          {effectiveTab==='departments'&&<SettingsDepartmentsTab departments={departments} entities={departmentEntities} employees={departmentEmployees} onChange={onUpdateDepartments} saveHint={isOwner?'Changes are saved in this workspace. Push to the database in Settings → Database to synchronize them across devices.':'Use Save Changes at the top of the dashboard to commit these updates to MySQL.'}/>}
 
           {effectiveTab === 'custom-fields' && <SettingsCustomFieldsTab />}
 

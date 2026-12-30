@@ -1,3 +1,4 @@
+import {resolveDepartments,validateDepartmentUpdate,renameAssignedDepartments,renameStagedDepartments,renamedDepartment,isAssignableDepartment} from './departments.ts';
 // Shared policy: only explicit fields and modules cross the scoped workspace API.
 // Never spread a full employee or workspace into a restricted response.
 import type { Employee, PermissionKey } from '../types/employee.ts';
@@ -18,7 +19,7 @@ const EXIT = 'exitTargetStatus exitDecisionDate exitDate exitReason exitNotes ex
 const OFFER = 'sourceInviteToken offerLetterFileName offerLetterDataUrl'.split(' ');
 const DRAFT = ['squad.invite','squad.publishDrafts'] as PermissionKey[];
 const DRAFT_INTAKE=['email','phone','altPhone','whatsapp','qualification','previousCompany'];
-const DIRECTORY = ['galaxy.view','squad.view','squad.edit','squad.export',...DRAFT,'squad.exitInitiate','specialDays.view','payroll.view','payroll.configureSalary','payroll.manageAdvances','payroll.generate','formalities.entry','formalities.exit','letters.manage','insurances.manage','assets.manage','mediaManager.view','reimbursements.manage','requests.manage','contentWriter.use','profile.viewPersonal','profile.editPersonal','profile.documents','profile.assets','profile.revisions','profile.notes'] as PermissionKey[];
+const DIRECTORY = ['settings.departments','galaxy.view','squad.view','squad.edit','squad.export',...DRAFT,'squad.exitInitiate','specialDays.view','payroll.view','payroll.configureSalary','payroll.manageAdvances','payroll.generate','formalities.entry','formalities.exit','letters.manage','insurances.manage','assets.manage','mediaManager.view','reimbursements.manage','requests.manage','contentWriter.use','profile.viewPersonal','profile.editPersonal','profile.documents','profile.assets','profile.revisions','profile.notes'] as PermissionKey[];
 const hasDraft = (p: PermissionKey[]) => has(p,...DRAFT);
 const canSeeEmployee = (p: PermissionKey[], e: JsonRecord) => has(p,...DIRECTORY) && (e.status !== 'Draft' || hasDraft(p));
 const canReadPersonal = (p: PermissionKey[]) => has(p,'profile.viewPersonal','profile.editPersonal');
@@ -48,7 +49,7 @@ export function employeeReadKeys(p: PermissionKey[], e: JsonRecord): string[] {
 // never seeded with another user's local records.
 export function blankEmployee(): Employee {
   const strings = Object.fromEntries([...GENERAL,...PERSONAL,...EXIT,...OFFER,'previousCtc'].filter(k=>k!=='id').map(k=>[k,'']));
-  return { ...strings, id:'', entity:'Shreyas Media', department:'Events & Execution', employmentType:'Full-Time', status:'Draft', gender:'Other', maritalStatus:'Others', bloodGroup:'O+', shirtSize:'M',
+  return { ...strings, id:'', entity:'Shreyas Media', department:'', employmentType:'Full-Time', status:'Draft', gender:'Other', maritalStatus:'Others', bloodGroup:'O+', shirtSize:'M',
     salaryConfig:{grossSalary:0,basicSalary:0,hra:0,otherAllowances:0,employeePf:0,employerPf:0,tds:0,pt:0,workingDays:26,lopDays:0},
     insurance:{provider:'',policyNumber:'',memberId:'',planType:'',sumInsured:0,validFrom:'',validTill:'',tpaContact:''},
     documents:[],salaryAdvances:[],payslips:[],activityLogs:[],notes:[],salaryRevisions:[],designationRevisions:[],assets:[],entryChecklist:[],exitChecklist:[],
@@ -99,6 +100,7 @@ export function projectWorkspace(data: JsonRecord, p: PermissionKey[]): JsonReco
   out.employees = list(data.employees).filter(e=>canSeeEmployee(p,e)).map(e=>select(e,employeeReadKeys(p,e)));
   // Company labels are shared directory metadata. Signatures and letterheads
   // are only available to explicitly authorized letter/payroll/entity roles.
+  out.departments=resolveDepartments(data.departments,list(data.employees) as {id:string;department?:string}[]);
   out.entities = list(data.entities).map(e=>has(p,'settings.entities','letters.manage','payroll.generate','payroll.view') ? e : select(e,['id','entityId','name','legalName','logoDataUrl']));
   for(const [k,rule] of Object.entries(MODULES)) if(has(p,...rule.read) && (k!=='stagedImports'||canBulkImport(p)) && own(data,k)) out[k]=data[k];
   const defs = list(data.customFields);
@@ -152,6 +154,19 @@ function compatible(value:unknown, template:unknown):boolean {
 export function applyScopedPatch(data: JsonRecord, patch:unknown, p:PermissionKey[]):JsonRecord {
   if(!obj(patch)||!obj(patch.modules)||!Array.isArray(patch.employees)||!Array.isArray(patch.deletedDraftIds)) deny();
   const result=structuredClone(data);
+  if(own(patch.modules,'departments')){
+    if(!has(p,'settings.departments'))deny();
+    try{
+      const members=list(result.employees) as {id:string;department?:string;entity?:string;status?:string}[];
+      const original=resolveDepartments(data.departments,members);
+      const entities=list(own(patch.modules,'entities')&&has(p,'settings.entities')?patch.modules.entities:result.entities) as {id:string;name:string}[];
+      const stage=list(result.stagedImports);
+      const next=validateDepartmentUpdate(original,patch.modules.departments,members,entities,stage);
+      result.departments=next;
+      result.employees=renameAssignedDepartments(members,original,next);
+      if(Array.isArray(result.stagedImports))result.stagedImports=renameStagedDepartments(stage,original,next);
+    }catch(e){throw new ScopeViolation(e instanceof Error?e.message:'Invalid department settings.');}
+  }
   const employees=list(result.employees);
   const seen=new Set<string>();
   for(const update of patch.employees) {
@@ -164,6 +179,7 @@ export function applyScopedPatch(data: JsonRecord, patch:unknown, p:PermissionKe
       old={...blankEmployee(),id:update.id};
       employees.push(old);
     } else if(!old||!canSeeEmployee(p,old)) deny();
+    const priorDepartment=old!.department,priorEntity=old!.entity,priorStatus=old!.status;
     const allowed=employeeWriteKeys(p,old!,update.fields,creating);
     const template=blankEmployee() as unknown as JsonRecord;
     for(const [k,v] of Object.entries(update.fields)) {
@@ -179,6 +195,8 @@ export function applyScopedPatch(data: JsonRecord, patch:unknown, p:PermissionKe
       }
       if(v===null) delete old![k]; else old![k]=v;
     }
+    if(Array.isArray(result.departments)&&(creating||priorDepartment!==old!.department||priorEntity!==old!.entity||(priorStatus==='Draft'&&old!.status==='Active'))&&
+        (old!.status!=='Draft'||old!.department)&&!isAssignableDepartment(resolveDepartments(result.departments),list(own(patch.modules,'entities')&&has(p,'settings.entities')?patch.modules.entities:result.entities) as {id:string;name:string}[],old!.entity,old!.department))deny();
   }
   for(const id of patch.deletedDraftIds) {
     if(!validId(id)||seen.has(id)||!hasDraft(p)) deny();
@@ -189,6 +207,7 @@ export function applyScopedPatch(data: JsonRecord, patch:unknown, p:PermissionKe
   result.employees=employees;
   for(const [k,value] of Object.entries(patch.modules)) {
     if(!safeKey(k)) deny();
+    if(k==='departments')continue; // Validated and cascaded above.
     if(k==='entities') {
       if(!has(p,'settings.entities')||!Array.isArray(value)||!value.every(obj)) deny();
       result.entities=value; continue;
@@ -247,6 +266,9 @@ export function applyScopedPatch(data: JsonRecord, patch:unknown, p:PermissionKe
 // requested field. Client-generated activity logs aren't trusted.
 export function createScopedPatch(before:JsonRecord, after:JsonRecord,p:PermissionKey[]):ScopePatch {
   const patch:ScopePatch={modules:{},employees:[],deletedDraftIds:[]};
+  const departmentChanged=!equal(before.departments,after.departments)&&has(p,'settings.departments');
+  const originalDepartments=resolveDepartments(before.departments,list(before.employees) as {id:string;department?:string}[]);
+  const newDepartments=resolveDepartments(after.departments);
   const old=new Map(list(before.employees).map(e=>[e.id,e]));
   for(const e of list(after.employees)) {
     const prior=old.get(e.id);
@@ -259,6 +281,7 @@ export function createScopedPatch(before:JsonRecord, after:JsonRecord,p:Permissi
     }
     for(const k of new Set([...Object.keys(prior),...Object.keys(e)])) {
       if(['id','activityLogs','portalPassword','portalLoginId','portalEnabled'].includes(k)||equal(prior[k],e[k])) continue;
+      if(k==='department'&&departmentChanged&&renamedDepartment(originalDepartments,newDepartments,String(prior.department||''))===e.department)continue;
       // The old dashboard creates document copies during publish/exit; copy
       // attachments only when the independent documents permission is given.
       if(k==='documents'&&!has(p,'profile.documents')&&(prior.status!==e.status)) continue;
@@ -269,6 +292,7 @@ export function createScopedPatch(before:JsonRecord, after:JsonRecord,p:Permissi
   patch.deletedDraftIds=[...old.keys()];
   for(const [k,v] of Object.entries(after)) {
     if(['employees','workspaceLogs','customFieldValues'].includes(k)||equal(before[k],v)) continue;
+    if(k==='stagedImports'&&departmentChanged&&equal(renameStagedDepartments(list(before.stagedImports),originalDepartments,newDepartments),v))continue;
     patch.modules[k]=v;
   }
   const changedValues:JsonRecord={};

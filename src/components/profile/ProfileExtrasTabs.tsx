@@ -1,3 +1,4 @@
+import {useDepartmentSelection} from '../DepartmentsContext';
 import { useState } from 'react';
 import {
   ArrowLeftRight,
@@ -19,7 +20,7 @@ import type {
   SalaryRevision,
 } from '../../types/employee';
 import {
-  DEPARTMENTS,
+
   calculateSalaryBreakdown,
   formatDate,
   formatDateTime,
@@ -142,6 +143,7 @@ export function ProfileRevisionsTab({
   onAddSalaryRevision: (rev: Omit<SalaryRevision, 'id' | 'updatedBy'>) => void;
   onAddDesignationRevision: (rev: Omit<DesignationRevision, 'id' | 'updatedBy'>) => void;
 }) {
+  const departmentSelection=useDepartmentSelection();
   const [salModalOpen, setSalModalOpen] = useState(false);
   const [desModalOpen, setDesModalOpen] = useState(false);
 
@@ -189,6 +191,7 @@ export function ProfileRevisionsTab({
   const handleSaveDesRev = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDes.trim()) return;
+    if((employee.department!==newDept||employee.entity!==newEntity)&&!departmentSelection.valid(newEntity,newDept)){window.alert('Choose an active department for this entity.');return;}
     onAddDesignationRevision({
       effectiveDate: desDate,
       previousDesignation: employee.designation,
@@ -360,12 +363,14 @@ export function ProfileRevisionsTab({
             <div>
               <label className="text-[12.5px] font-medium text-[#444746]">Department</label>
               <select value={newDept} onChange={(e) => setNewDept(e.target.value as DepartmentName)} className={inputClass}>
-                {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
+                <option value="">Select department</option>
+                {newDept&&!departmentSelection.valid(newEntity,newDept)&&<option value={newDept}>{newDept} (current / unavailable)</option>}
+                {departmentSelection.options(newEntity).map(d=><option key={d} value={d}>{d}</option>)}
               </select>
             </div>
             <div>
               <label className="text-[12.5px] font-medium text-[#444746]">Entity</label>
-              <select value={newEntity} onChange={(e) => setNewEntity(e.target.value as EntityName)} className={inputClass}>
+              <select value={newEntity} onChange={(e) => {setNewEntity(e.target.value as EntityName);if(!departmentSelection.valid(e.target.value,newDept))setNewDept('');}} className={inputClass}>
                 {entityNames.map((ent) => <option key={ent} value={ent}>{ent}</option>)}
               </select>
             </div>

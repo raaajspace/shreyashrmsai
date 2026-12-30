@@ -1,8 +1,11 @@
 import type { PermissionKey } from '../types/employee.ts';
-import { ALL_PERMISSION_KEYS } from './settingsDefaults.ts';
+import { PERMISSION_GROUPS } from './settingsDefaults.ts';
+
+// Department permissions extend the existing catalogue without changing workspace seed data.
+export const ROLE_PERMISSION_GROUPS = PERMISSION_GROUPS.map(group => group.id === 'settings' ? { ...group, items: [{ key: 'settings.departments' as PermissionKey, label: 'Teams & Departments', description: 'Manage department names, scope, heads and availability' }, ...group.items] } : group);
 
 export const OWNER_ONLY: PermissionKey[] = ['settings.roles', 'settings.database'];
-export const DELEGATABLE_PERMISSIONS = ALL_PERMISSION_KEYS.filter(k => !OWNER_ONLY.includes(k));
+export const DELEGATABLE_PERMISSIONS = ROLE_PERMISSION_GROUPS.flatMap(g => g.items.map(i => i.key)).filter(k => !OWNER_ONLY.includes(k));
 const known = new Set<string>(DELEGATABLE_PERMISSIONS);
 export function parsePermissions(raw: unknown): PermissionKey[] | null {
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > DELEGATABLE_PERMISSIONS.length ||

@@ -1,3 +1,4 @@
+import {useDepartments,useDepartmentSelection} from '../DepartmentsContext';
 import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -24,9 +25,9 @@ import type {
   ShirtSize,
 } from '../../types/employee';
 import {
-  DEPARTMENTS,
+
   EMPLOYMENT_TYPES,
-  ENTITIES,
+
   downloadTextFile,
   formatINR,
 } from '../../utils/hrms';
@@ -82,11 +83,10 @@ export function SettingsBulkImportTab({
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const entityChoices = useMemo(() => {
-    const set = new Set<string>(ENTITIES);
-    for (const ent of entities) set.add(ent.name);
-    return Array.from(set);
-  }, [entities]);
+  const {departments}=useDepartments();
+  const departmentSelection=useDepartmentSelection();
+  const entityChoices=useMemo(()=>entities.map(e=>e.name),[entities]);
+  const validateConfigured=(data:BulkImportRowData)=>[...validateImportRow(data),...(!entityChoices.includes(data.entity)?['Select a configured entity']:[]),...(!departmentSelection.valid(data.entity,data.department)?['Select an active department for this entity']:[])];
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -94,7 +94,7 @@ export function SettingsBulkImportTab({
   };
 
   const handleDownloadSample = (withExamples: boolean) => {
-    const csv = buildSampleTemplateCsv(withExamples);
+    const csv = buildSampleTemplateCsv(withExamples,departments,entities);
     downloadTextFile(
       withExamples
         ? 'Shreyas_Squad_Bulk_Import_Sample.csv'
@@ -119,7 +119,7 @@ export function SettingsBulkImportTab({
     }
     try {
       const text = await file.text();
-      const { rows, error } = parseCsvToStagedRows(text, defaultWorkingDays);
+      const { rows, error } = parseCsvToStagedRows(text,defaultWorkingDays,departments,entities);
       if (error) {
         setUploadError(error);
         return;
@@ -136,7 +136,7 @@ export function SettingsBulkImportTab({
 
   const evaluatedRows = useMemo(() => {
     return stagedRows.map((row) => {
-      const issues = row.status === 'sent' ? [] : validateImportRow(row.data);
+      const issues = row.status === 'sent' ? [] : validateConfigured(row.data);
       const duplicateId =
         row.status !== 'sent' &&
         row.data.squadId.trim() !== '' &&
@@ -148,7 +148,7 @@ export function SettingsBulkImportTab({
         : issues;
       return { row, issues: allIssues, isReady: row.status === 'pending' && allIssues.length === 0 };
     });
-  }, [stagedRows, existingEmployees]);
+  }, [stagedRows, existingEmployees,departments,entities]);
 
   const counts = useMemo(() => {
     let ready = 0;
@@ -201,7 +201,7 @@ export function SettingsBulkImportTab({
     if (!editingRowId || !editDraft) return;
     onUpdateStagedRow(editingRowId, editDraft);
     if (andSend) {
-      const issues = validateImportRow(editDraft);
+      const issues = validateConfigured(editDraft);
       if (issues.length > 0) {
         return;
       }
@@ -242,7 +242,7 @@ export function SettingsBulkImportTab({
   const editingRow = editingRowId
     ? stagedRows.find((r) => r.id === editingRowId) || null
     : null;
-  const editIssues = editDraft ? validateImportRow(editDraft) : [];
+  const editIssues = editDraft ? validateConfigured(editDraft) : [];
 
   return (
     <div className="space-y-6">
@@ -724,9 +724,10 @@ export function SettingsBulkImportTab({
                       <label className="text-[12px] font-medium text-[#5f6368]">Entity *</label>
                       <select
                         value={editDraft.entity}
-                        onChange={(e) => setEditDraft({ ...editDraft, entity: e.target.value as EntityName })}
+                        onChange={(e) => setEditDraft({...editDraft,entity:e.target.value as EntityName,department:departmentSelection.valid(e.target.value,editDraft.department)?editDraft.department:''})}
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] bg-white px-3 text-[13px] outline-none focus:border-[#0b57d0]"
                       >
+                        <option value="">Select entity</option>
                         {entityChoices.map((ent) => (
                           <option key={ent} value={ent}>{ent}</option>
                         ))}
@@ -739,7 +740,8 @@ export function SettingsBulkImportTab({
                         onChange={(e) => setEditDraft({ ...editDraft, department: e.target.value as DepartmentName })}
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] bg-white px-3 text-[13px] outline-none focus:border-[#0b57d0]"
                       >
-                        {DEPARTMENTS.map((dept) => (
+                        <option value="">Select department</option>
+                        {departmentSelection.options(editDraft.entity).map((dept) => (
                           <option key={dept} value={dept}>{dept}</option>
                         ))}
                       </select>
