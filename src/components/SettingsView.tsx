@@ -1,3 +1,6 @@
+import type {DepartmentRecord} from '../utils/departments';
+import {SettingsDepartmentsTab} from './settings/SettingsDepartmentsTab';
+import {Users} from 'lucide-react';
 import { canBulkImport } from '../utils/rolePermissions';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
@@ -44,6 +47,7 @@ import { SettingsRolesTab } from './settings/SettingsRolesTab';
 
 export type SettingsTabId =
   | 'entities'
+  | 'departments'
   | 'custom-fields'
   | 'database'
   | 'bulk-import'
@@ -62,6 +66,10 @@ interface SettingsViewProps {
   settings: AppSettings;
   defaults: WorkspaceDefaults;
   entities: EntityRecord[];
+  departments:DepartmentRecord[];
+  departmentEmployees:Employee[];
+  departmentEntities:EntityRecord[];
+  onUpdateDepartments:(next:DepartmentRecord[])=>void;
   admins: AdminUser[];
   workspaceLogs: WorkspaceLogEntry[];
   employees: Employee[];
@@ -98,8 +106,6 @@ interface SettingsViewProps {
   onUpdateKt: (id: string, patch: Omit<HrKtItem, 'id' | 'updatedBy' | 'updatedAt'>) => void;
   onDeleteKt: (id: string) => void;
   onOpenProfile: (employeeId: string) => void;
-  onFillDummyData: () => string;
-  onResetDemoData: () => void;
   dbSyncPrefs: DatabaseSyncPreferences;
   dbRecordCounts: {
     employees: number;
@@ -121,12 +127,7 @@ interface SettingsViewProps {
   onUpdateDbSyncPrefs: (next: DatabaseSyncPreferences) => void;
   onBuildSnapshot: () => WorkspaceSnapshotPayload;
   onApplySnapshot: (snapshot: WorkspaceSnapshotPayload) => { restoredSummary: string };
-  onClearAllWorkspaceData: (options: {
-    mode: 'records-only' | 'complete';
-    resetAiConfigs?: boolean;
-    clearLogs?: boolean;
-    suppressAutoSync?: boolean;
-  }) => void;
+
 }
 
 type SettingsGroupName = 'Organization & Fields' | 'Data, Payroll & AI' | 'Governance & HR Desk';
@@ -150,6 +151,7 @@ const ALL_TABS: SettingsTabDef[] = [
     icon: Building2,
     permission: 'settings.entities',
   },
+  {id:'departments',label:'Teams & Departments',shortDesc:'Departments & team heads',group:'Organization & Fields',icon:Users,permission:'settings.departments'},
   {
     id: 'custom-fields',
     label: 'Custom Fields',
@@ -248,6 +250,7 @@ export function SettingsView({
   settings,
   defaults,
   entities,
+  departments,onUpdateDepartments,departmentEmployees,departmentEntities,
   admins,
   workspaceLogs,
   employees,
@@ -276,14 +279,11 @@ export function SettingsView({
   onUpdateKt,
   onDeleteKt,
   onOpenProfile,
-  onFillDummyData,
-  onResetDemoData,
   dbSyncPrefs,
   dbRecordCounts,
   onUpdateDbSyncPrefs,
   onBuildSnapshot,
   onApplySnapshot,
-  onClearAllWorkspaceData,
 }: SettingsViewProps) {
   const allowedTabs = ALL_TABS.filter(
     (tab) =>
@@ -442,18 +442,15 @@ export function SettingsView({
             />
           )}
 
+          {effectiveTab==='departments'&&<SettingsDepartmentsTab departments={departments} entities={departmentEntities} employees={departmentEmployees} onChange={onUpdateDepartments} saveHint='Department changes save automatically to MySQL and synchronize across devices.'/>}
+
           {effectiveTab === 'custom-fields' && <SettingsCustomFieldsTab />}
 
           {effectiveTab === 'database' && (
             <SettingsDatabaseTab
               prefs={dbSyncPrefs}
               counts={dbRecordCounts}
-              onUpdatePrefs={onUpdateDbSyncPrefs}
               onBuildSnapshot={onBuildSnapshot}
-              onApplySnapshot={onApplySnapshot}
-              onFillDummyData={onFillDummyData}
-              onResetDemoData={onResetDemoData}
-              onClearAllWorkspaceData={onClearAllWorkspaceData}
             />
           )}
 
@@ -474,6 +471,7 @@ export function SettingsView({
 
           {effectiveTab === 'payslip' && (
             <SettingsPayslipTab
+              employees={employees}
               template={payslipTemplate}
               entities={entities}
               onChange={onUpdatePayslipTemplate}
@@ -518,8 +516,6 @@ export function SettingsView({
               defaults={defaults}
               onUpdateSettings={onUpdateSettings}
               onUpdateDefaults={onUpdateDefaults}
-              onFillDummyData={onFillDummyData}
-              onResetDemoData={onResetDemoData}
               onOpenDatabaseTab={
                 allowedTabs.some((t) => t.id === 'database')
                   ? () => setActiveTab('database')

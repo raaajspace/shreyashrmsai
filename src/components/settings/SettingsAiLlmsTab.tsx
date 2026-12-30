@@ -45,8 +45,8 @@ export function SettingsAiLlmsTab() {
 
   useEffect(() => {
     const sync = () => setConfigs(loadAiLlmConfigs());
-    window.addEventListener('shreyas-ai-llms-updated', sync);
-    return () => window.removeEventListener('shreyas-ai-llms-updated', sync);
+    window.addEventListener('shreyas-ai-llms-updated', sync);window.addEventListener('workspace-extras-refreshed',sync);
+    return () => {window.removeEventListener('shreyas-ai-llms-updated', sync);window.removeEventListener('workspace-extras-refreshed',sync);};
   }, []);
 
   const showToast = (msg: string) => {

@@ -7,8 +7,6 @@ interface SettingsDefaultsTabProps {
   defaults: WorkspaceDefaults;
   onUpdateSettings: (next: AppSettings) => void;
   onUpdateDefaults: (next: WorkspaceDefaults) => void;
-  onFillDummyData: () => string;
-  onResetDemoData: () => void;
   onOpenDatabaseTab?: () => void;
 }
 
@@ -17,15 +15,11 @@ export function SettingsDefaultsTab({
   defaults,
   onUpdateSettings,
   onUpdateDefaults,
-  onFillDummyData,
-  onResetDemoData,
   onOpenDatabaseTab,
 }: SettingsDefaultsTabProps) {
   const [newAssetType, setNewAssetType] = useState('');
   const [newEntryItem, setNewEntryItem] = useState('');
   const [newExitItem, setNewExitItem] = useState('');
-  const [resetConfirm, setResetConfirm] = useState(false);
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   const [draftDefaults, setDraftDefaults] = useState<WorkspaceDefaults>(defaults);
   const [savedFlag, setSavedFlag] = useState(false);
@@ -408,87 +402,6 @@ export function SettingsDefaultsTab({
         </section>
       </div>
 
-      {/* Reset Demo Data, Fill Dummy Data & Complete Wipe Link */}
-      <section className="rounded-[20px] border border-[#e5e8ec] bg-[#f8fafd] p-6 space-y-4">
-        {statusBanner && (
-          <div className="flex items-center gap-2 rounded-xl border border-[#b7e1c4] bg-[#f2fbf5] px-4 py-2.5 text-[13px] font-medium text-[#0c6b3a]">
-            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{statusBanner}</span>
-          </div>
-        )}
-
-        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="font-display text-[16px] font-medium text-[#1f1f1f]">
-              Fill Dummy Data, Reset or Delete Complete Data
-            </h2>
-            <p className="mt-0.5 text-[13px] text-[#5f6368]">
-              Add 50+ sample records across every module, reload seeded defaults, or open Database controls to clear/delete everything.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const summary = onFillDummyData();
-                setStatusBanner(summary);
-                window.setTimeout(() => setStatusBanner((c) => (c === summary ? null : c)), 6000);
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0c6b3a] px-4 text-[13px] font-medium text-white hover:bg-[#09522c]"
-            >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Fill Dummy Data (50+)</span>
-            </button>
-
-            {onOpenDatabaseTab && (
-              <button
-                type="button"
-                onClick={onOpenDatabaseTab}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#f5c2be] bg-[#fff5f5] px-4 text-[13px] font-medium text-[#b3261e] hover:bg-[#fce8e6]"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Delete Complete Data…</span>
-              </button>
-            )}
-
-            {resetConfirm ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setResetConfirm(false)}
-                  className="h-9 rounded-full px-4 text-[13px] font-medium text-[#444746] hover:bg-[#eaedf2]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onResetDemoData();
-                    setResetConfirm(false);
-                    const msg =
-                      'All demo data, templates, assets, contacts, custom fields, checklists, and AI model configs have been restored to defaults.';
-                    setStatusBanner(msg);
-                    window.setTimeout(() => setStatusBanner((c) => (c === msg ? null : c)), 5000);
-                  }}
-                  className="h-9 rounded-full bg-[#0b57d0] px-4 text-[13px] font-medium text-white hover:bg-[#0842a0]"
-                >
-                  Confirm Reset
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setResetConfirm(true)}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#d6dce4] bg-white px-4 text-[13px] font-medium text-[#444746] hover:bg-[#f0f4f9]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Reset Data</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
     </div>
   );
 }

@@ -1,0 +1,75 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+import {once} from 'node:events';
+import {mergeWorkspace,buildOwnerPatch,applyOwnerPatch,WorkspaceConflict} from '../src/utils/workspaceMerge.ts';
+import {installScopedWorkspace} from '../server/scopedWorkspace.ts';
+import {installEmployeePortal,installEmployeeProvisioning} from '../server/employeePortal.ts';
+import {installAdminAuth} from '../server/auth.ts';
+const employee=(id,status='Active')=>({id,status,squadId:id,firstName:'Example',lastName:id,entity:'QA Entity',department:'QA Team',phone:'old',salaryConfig:{grossSalary:123},notes:[{id:'secret',body:'internal'}],payslips:[{id:'own-slip',status:'Paid'}]});
+const original={employees:[employee('emp-one'),employee('draft-two','Draft')],entities:[{id:'co',name:'QA Entity',stampDataUrl:'secret-stamp'}],departments:[{id:'d',name:'QA Team',entityId:null,headEmployeeId:null,active:true}],posterTemplates:[],generatedPosters:[],employeeRequests:[],reimbursements:[],futureModule:{unknown:'preserved'}};
+const clone=structuredClone;
+test('concurrent publication and new submission merge without resurrecting drafts, and template data survives',()=>{
+ const before=clone(original),local=clone(before),remote=clone(before);
+ local.employees[1].status='Active';local.posterTemplates.push({id:'poster-one',image:'design'});
+ remote.employees.push(employee('draft-three','Draft'));remote.generatedPosters.push({id:'saved-one'});
+ const merged=mergeWorkspace(before,local,remote);
+ assert.equal(merged.employees.find(e=>e.id==='draft-two').status,'Active');
+ assert.ok(merged.employees.some(e=>e.id==='draft-three'));
+ assert.deepEqual(merged.posterTemplates,local.posterTemplates);
+ assert.deepEqual(merged.generatedPosters,remote.generatedPosters);
+ const stored=applyOwnerPatch(remote,buildOwnerPatch(remote,merged));
+ assert.deepEqual(stored,merged);assert.deepEqual(stored.futureModule,original.futureModule);
+ const stale=clone(before);stale.employees[1].status='Terminated';
+ assert.throws(()=>mergeWorkspace(before,local,stale),WorkspaceConflict);
+ const removed=clone(before);removed.employees=removed.employees.slice(0,1);
+ assert.throws(()=>mergeWorkspace(before,local,removed),WorkspaceConflict);
+});
+test('owner API version checks, isolated employee auth, persisted submissions, revocation and restrictive permissions',async()=>{
+ const before=process.env.APP_URL;process.env.APP_URL='https://qa.example.test';
+ let seq=1,row={snapshot:{schemaVersion:1,workspaceKey:'qa',data:clone(original)},updatedAt:'v1'};
+ const store={read:async()=>clone(row),test:async()=>row.updatedAt,writeIfCurrent:async(raw,expected)=>{
+   if(expected!==row.updatedAt)return null;row={snapshot:JSON.parse(raw),updatedAt:'v'+(++seq)};return row.updatedAt;
+ }};
+ const records=new Map();
+ const accounts={find:async(u)=>[...records.values()].find(x=>x.username===u)||null,forEmployee:async(i)=>records.get(i)||null,save:async(a,expected)=>{if((records.get(a.employeeId)?.revision??null)!==expected||[...records.values()].some(x=>x.username===a.username&&x.employeeId!==a.employeeId))return false;records.set(a.employeeId,a);return true;}};
+ const app=express();
+ // Test fixture for independently authenticated owner and limited admin; real portal cookie/auth is installed.
+ installEmployeePortal(app,true,store,accounts);
+ app.use('/api',express.json(),(req,res,next)=>{if(req.get('X-QA-Owner')==='yes')res.locals.adminIdentity={username:'owner',permissions:null};else if(req.get('X-QA-Role')==='yes')res.locals.adminIdentity={username:'limited',permissions:['squad.view']};else {res.status(401).json({error:'admin login required'});return;}next();});
+ installScopedWorkspace(app,store,'qa');installEmployeeProvisioning(app,store,accounts);
+ const listener=app.listen(0,'127.0.0.1');await once(listener,'listening');
+ const url='http://127.0.0.1:'+listener.address().port;
+ const headers={'Content-Type':'application/json','X-Requested-With':'ShreyasHRMS',Origin:process.env.APP_URL};
+ const req=(path,opts={})=>fetch(url+path,{...opts,headers:{...headers,...opts.headers},...(opts.body?{body:JSON.stringify(opts.body)}:{})});
+ const owner={'X-QA-Owner':'yes'},limited={'X-QA-Role':'yes'};
+ try{
+   const get=async()=>await (await req('/api/scoped/workspace',{headers:owner})).json();
+   const first=await get(),changed=clone(first.data);changed.posterTemplates=[{id:'new-template',name:'Template'}];
+   let r=await req('/api/scoped/workspace',{method:'PUT',headers:owner,body:{expectedUpdatedAt:first.updatedAt,patch:buildOwnerPatch(first.data,changed)}});
+   assert.equal(r.status,200);assert.equal(row.snapshot.data.futureModule.unknown,'preserved');
+   assert.equal((await req('/api/scoped/workspace',{method:'PUT',headers:owner,body:{expectedUpdatedAt:first.updatedAt,patch:buildOwnerPatch(first.data,changed)}})).status,409);
+   const later=await get();assert.equal(later.data.posterTemplates.length,1);
+   assert.equal((await (await req('/api/scoped/workspace?version='+later.updatedAt,{headers:owner})).json()).unchanged,true);
+   const duplicate=clone(later.data);duplicate.employees.unshift({...employee('new'),squadId:'emp-one'});
+   assert.equal((await req('/api/scoped/workspace',{method:'PUT',headers:owner,body:{expectedUpdatedAt:later.updatedAt,patch:buildOwnerPatch(later.data,duplicate)}})).status,403);
+   assert.equal((await req('/api/employee-accounts/emp-one',{headers:limited})).status,403);
+   const password='generated-test-password';
+   r=await req('/api/employee-accounts/emp-one',{method:'PUT',headers:owner,body:{username:'example.employee',password,enabled:true}});
+   assert.equal(r.status,200);assert.ok(!JSON.stringify(await r.json()).includes('hash'));assert.notEqual(records.get('emp-one').hash,password);
+   assert.equal((await req('/api/employee/workspace')).status,401);
+   r=await req('/api/employee/login',{method:'POST',body:{username:'example.employee',password}});
+   assert.equal(r.status,200);const cookie=r.headers.get('set-cookie').split(';')[0];assert.match(r.headers.get('set-cookie'),/HttpOnly/);assert.match(r.headers.get('set-cookie'),/Secure/);
+   const employeeHeader={Cookie:cookie};
+   const view=await (await req('/api/employee/workspace',{headers:employeeHeader})).json();
+   assert.equal(view.employee.id,'emp-one');assert.equal(view.employee.notes,undefined);assert.equal(view.employee.salaryConfig,undefined);assert.equal(view.entities[0].stampDataUrl,undefined);assert.ok(!JSON.stringify(view).includes('draft-two'));
+   assert.equal((await req('/api/scoped/workspace',{headers:employeeHeader})).status,401);
+   assert.equal((await req('/api/employee/workspace',{method:'POST',headers:employeeHeader,body:{action:'profile',fields:{salaryConfig:{grossSalary:999999}}}})).status,400);
+   r=await req('/api/employee/workspace',{method:'POST',headers:employeeHeader,body:{action:'request',record:{id:'test-request-id',employeeId:'draft-two',status:'Approved',requestType:'general',targetTeam:'HR',subject:'Example',message:'Example request'}}});
+   assert.equal(r.status,200);assert.equal(row.snapshot.data.employeeRequests[0].status,'Pending');assert.equal(row.snapshot.data.employeeRequests[0].employeeId,'emp-one');
+   assert.equal((await req('/api/employee/workspace',{method:'POST',headers:employeeHeader,body:{action:'profile',fields:{phone:'new test phone'}}})).status,200);
+   assert.equal(row.snapshot.data.employees[0].phone,'new test phone');assert.equal(row.snapshot.data.employees[1].phone,'old');assert.equal(row.snapshot.data.employees[0].salaryConfig.grossSalary,123);assert.equal(row.snapshot.data.posterTemplates[0].name,'Template');
+   assert.equal((await req('/api/employee-accounts/emp-one',{method:'PUT',headers:owner,body:{username:'example.employee',enabled:false,password:''}})).status,200);
+   assert.equal((await req('/api/employee/workspace',{headers:employeeHeader})).status,401);
+ }finally{listener.close();await once(listener,'close');if(before===undefined)delete process.env.APP_URL;else process.env.APP_URL=before;}
+});

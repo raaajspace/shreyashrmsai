@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import {useDepartments} from './DepartmentsContext';
+import {departmentFilterNames} from '../utils/departments';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowUpDown,
@@ -25,7 +27,7 @@ import type {
 } from '../types/employee';
 import { AvatarDP } from './AvatarDP';
 import {
-  DEPARTMENTS,
+
   EMPLOYMENT_TYPES,
   buildMailtoHref,
   buildWhatsAppHref,
@@ -52,6 +54,7 @@ export interface SquadDirectoryProps {
   mode: 'active' | 'interns' | 'past';
   employees: Employee[];
   entityNames: string[];
+  departmentEntity?:string;
   initialEntity?: EntityName | 'ALL';
   initialDepartment?: DepartmentName | 'ALL';
   initialType?: EmploymentType | 'ALL';
@@ -73,6 +76,7 @@ export function SquadDirectory({
   mode,
   employees,
   entityNames,
+  departmentEntity,
   initialEntity = 'ALL',
   initialDepartment = 'ALL',
   initialType = 'ALL',
@@ -81,6 +85,7 @@ export function SquadDirectory({
   onStatusChange,
   onDeleteEmployee,
 }: SquadDirectoryProps) {
+  const {departments,entities}=useDepartments();
   const [viewMode, setViewMode] = useState<'card' | 'list'>('card');
   const [search, setSearch] = useState('');
   const [entityFilter, setEntityFilter] = useState<EntityName | 'ALL'>(initialEntity);
@@ -108,6 +113,9 @@ export function SquadDirectory({
     }
     return employees.filter((e) => e.status === 'Resigned' || e.status === 'Terminated');
   }, [employees, mode]);
+
+  const departmentNames=departmentFilterNames(departments,entities,baseEmployees,entityFilter==='ALL'?departmentEntity:entityFilter);
+  useEffect(()=>{if(departmentFilter!=='ALL'&&!departmentNames.includes(departmentFilter))setDepartmentFilter('ALL');},[departmentFilter,departmentNames]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -307,7 +315,7 @@ export function SquadDirectory({
           <select
             aria-label="Filter by entity"
             value={entityFilter}
-            onChange={(e) => setEntityFilter(e.target.value as EntityName | 'ALL')}
+            onChange={(e) => {setEntityFilter(e.target.value as EntityName | 'ALL');setDepartmentFilter('ALL');}}
             className="h-10 rounded-full border border-[#d6dce4] bg-white px-3.5 text-[13.5px] text-[#1f1f1f] outline-none focus:border-[#0b57d0] lg:col-span-2"
           >
             <option value="ALL">All Entities</option>
@@ -323,7 +331,7 @@ export function SquadDirectory({
             className="h-10 rounded-full border border-[#d6dce4] bg-white px-3.5 text-[13.5px] text-[#1f1f1f] outline-none focus:border-[#0b57d0] lg:col-span-2"
           >
             <option value="ALL">All Departments</option>
-            {DEPARTMENTS.map((dept) => (
+            {departmentNames.map((dept) => (
               <option key={dept} value={dept}>{dept}</option>
             ))}
           </select>

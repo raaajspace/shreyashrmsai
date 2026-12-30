@@ -1,3 +1,4 @@
+import {departmentOptions,isAssignableDepartment,type DepartmentRecord} from './departments.ts';
 import type {
   BloodGroup,
   DepartmentName,
@@ -10,12 +11,12 @@ import type {
 } from '../types/employee';
 import {
   COVER_IMAGES,
-  DEPARTMENTS,
+
   EMPLOYMENT_TYPES,
-  ENTITIES,
+
   escapeCsvCell,
   makeLogId,
-} from './hrms';
+} from './hrms.ts';
 
 export interface BulkImportColumn {
   key: string;
@@ -27,57 +28,57 @@ export interface BulkImportColumn {
 }
 
 export const BULK_IMPORT_COLUMNS: BulkImportColumn[] = [
-  { key: 'squadId', header: 'Squad ID', aliases: ['employee id', 'emp id', 'id'], example1: 'SHY-101', example2: '' },
-  { key: 'entity', header: 'Entity', aliases: ['company', 'entity name'], required: true, example1: 'Shreyas Media', example2: 'Wassap Media' },
-  { key: 'department', header: 'Department', aliases: ['dept', 'team'], required: true, example1: 'Digital & Social', example2: 'Events & Execution' },
-  { key: 'designation', header: 'Designation', aliases: ['role', 'job title', 'title'], required: true, example1: 'Senior Video Editor', example2: 'Event Coordinator' },
-  { key: 'employmentType', header: 'Employment Type', aliases: ['type', 'emp type'], example1: 'Full-Time', example2: 'Intern' },
-  { key: 'poc', header: 'POC / Manager', aliases: ['poc', 'manager', 'reporting manager'], example1: 'Divya Srinivasan', example2: 'Rajendhar Anga' },
-  { key: 'firstName', header: 'First Name', aliases: ['first_name', 'firstname'], required: true, example1: 'Sandeep', example2: 'Harika' },
-  { key: 'lastName', header: 'Last Name', aliases: ['last_name', 'lastname', 'surname'], example1: 'Varma', example2: 'Reddy' },
-  { key: 'nickname', header: 'Nickname / AKA', aliases: ['nickname', 'aka', 'preferred name'], example1: 'Sandy', example2: 'Hari' },
-  { key: 'fatherName', header: 'Father Name', aliases: ['father_name'], example1: 'Ramesh Varma', example2: 'Srinivas Reddy' },
-  { key: 'motherName', header: 'Mother Name', aliases: ['mother_name'], example1: 'Lakshmi Varma', example2: 'Padma Reddy' },
-  { key: 'dob', header: 'DOB (YYYY-MM-DD)', aliases: ['dob', 'date of birth', 'birthday'], required: true, example1: '1996-05-14', example2: '2001-12-22' },
-  { key: 'gender', header: 'Gender', aliases: ['sex'], example1: 'Male', example2: 'Female' },
-  { key: 'maritalStatus', header: 'Marital Status', aliases: ['marital'], example1: 'Single', example2: 'Single' },
-  { key: 'bloodGroup', header: 'Blood Group', aliases: ['blood'], example1: 'B+', example2: 'O+' },
-  { key: 'email', header: 'Personal Email', aliases: ['email', 'email id', 'personal email id'], required: true, example1: 'sandeep.varma@gmail.com', example2: 'harika.reddy@gmail.com' },
-  { key: 'companyEmail', header: 'Company Email', aliases: ['work email', 'official email'], example1: 'sandeep@shreyasmedia.com', example2: '' },
-  { key: 'phone', header: 'Phone Number', aliases: ['phone', 'mobile', 'mobile number'], required: true, example1: '9848011223', example2: '9848044556' },
+  { key: 'squadId', header: 'Squad ID', aliases: ['employee id', 'emp id', 'id'], example1: '', example2: '' },
+  { key: 'entity', header: 'Entity', aliases: ['company', 'entity name'], required: true, example1: '', example2: '' },
+  { key: 'department', header: 'Department', aliases: ['dept', 'team'], required: true, example1: '', example2: '' },
+  { key: 'designation', header: 'Designation', aliases: ['role', 'job title', 'title'], required: true, example1: '', example2: '' },
+  { key: 'employmentType', header: 'Employment Type', aliases: ['type', 'emp type'], example1: '', example2: '' },
+  { key: 'poc', header: 'POC / Manager', aliases: ['poc', 'manager', 'reporting manager'], example1: '', example2: '' },
+  { key: 'firstName', header: 'First Name', aliases: ['first_name', 'firstname'], required: true, example1: '', example2: '' },
+  { key: 'lastName', header: 'Last Name', aliases: ['last_name', 'lastname', 'surname'], example1: '', example2: '' },
+  { key: 'nickname', header: 'Nickname / AKA', aliases: ['nickname', 'aka', 'preferred name'], example1: '', example2: '' },
+  { key: 'fatherName', header: 'Father Name', aliases: ['father_name'], example1: '', example2: '' },
+  { key: 'motherName', header: 'Mother Name', aliases: ['mother_name'], example1: '', example2: '' },
+  { key: 'dob', header: 'DOB (YYYY-MM-DD)', aliases: ['dob', 'date of birth', 'birthday'], required: true, example1: '', example2: '' },
+  { key: 'gender', header: 'Gender', aliases: ['sex'], example1: '', example2: '' },
+  { key: 'maritalStatus', header: 'Marital Status', aliases: ['marital'], example1: '', example2: '' },
+  { key: 'bloodGroup', header: 'Blood Group', aliases: ['blood'], example1: '', example2: '' },
+  { key: 'email', header: 'Personal Email', aliases: ['email', 'email id', 'personal email id'], required: true, example1: '', example2: '' },
+  { key: 'companyEmail', header: 'Company Email', aliases: ['work email', 'official email'], example1: '', example2: '' },
+  { key: 'phone', header: 'Phone Number', aliases: ['phone', 'mobile', 'mobile number'], required: true, example1: '', example2: '' },
   { key: 'altPhone', header: 'Alt Phone', aliases: ['alternate phone', 'alt number'], example1: '', example2: '' },
-  { key: 'whatsapp', header: 'WhatsApp Number', aliases: ['whatsapp'], example1: '9848011223', example2: '9848044556' },
-  { key: 'emergencyContactName', header: 'Emergency Contact Name', aliases: ['emergency name'], example1: 'Ramesh Varma', example2: 'Padma Reddy' },
-  { key: 'emergencyPhone', header: 'Emergency Phone', aliases: ['emergency number'], example1: '9848099887', example2: '9848077665' },
-  { key: 'permanentAddress', header: 'Permanent Address', aliases: ['perm address'], example1: 'Flat 302, Jubilee Hills, Hyderabad', example2: 'Plot 14, Madhapur, Hyderabad' },
-  { key: 'currentAddress', header: 'Current Address', aliases: ['address', 'present address'], example1: 'Flat 302, Jubilee Hills, Hyderabad', example2: 'Plot 14, Madhapur, Hyderabad' },
-  { key: 'qualification', header: 'Qualification', aliases: ['education', 'degree'], example1: 'B.Tech', example2: 'MBA' },
-  { key: 'joiningDate', header: 'Joining Date (YYYY-MM-DD)', aliases: ['joining date', 'doj', 'date of joining'], required: true, example1: '2026-12-01', example2: '2026-12-10' },
-  { key: 'previousCompany', header: 'Previous Company', aliases: ['last company'], example1: 'Studio Prism', example2: 'Fresher' },
-  { key: 'previousCtc', header: 'Previous CTC', aliases: ['last ctc'], example1: '6 LPA', example2: '0' },
-  { key: 'accountHolderName', header: 'Account Holder Name', aliases: ['bank holder'], example1: 'Sandeep Varma', example2: 'Harika Reddy' },
-  { key: 'accountNumber', header: 'Bank Account Number', aliases: ['account number', 'bank account'], example1: '50100234567891', example2: '' },
-  { key: 'ifscCode', header: 'IFSC Code', aliases: ['ifsc'], example1: 'HDFC0001234', example2: '' },
-  { key: 'bankBranch', header: 'Bank Branch', aliases: ['branch'], example1: 'Jubilee Hills', example2: '' },
-  { key: 'upiId', header: 'UPI ID', aliases: ['upi'], example1: 'sandeep@okhdfcbank', example2: '' },
-  { key: 'aadharNumber', header: 'Aadhar Number', aliases: ['aadhaar', 'aadhar'], example1: '4231 5678 9012', example2: '' },
-  { key: 'panNumber', header: 'PAN Number', aliases: ['pan'], example1: 'ABCDE1234K', example2: '' },
-  { key: 'grossSalary', header: 'Gross Salary', aliases: ['gross', 'monthly gross', 'ctc monthly'], example1: '60000', example2: '20000' },
-  { key: 'basicSalary', header: 'Basic Salary', aliases: ['basic'], example1: '27000', example2: '10000' },
-  { key: 'hra', header: 'HRA', aliases: ['house rent allowance'], example1: '15000', example2: '5000' },
-  { key: 'otherAllowances', header: 'Other / Special Allowances', aliases: ['other allowances', 'special allowance'], example1: '18000', example2: '5000' },
-  { key: 'employeePf', header: 'Employee PF', aliases: ['pf', 'emp pf'], example1: '1800', example2: '0' },
-  { key: 'employerPf', header: 'Employer PF', aliases: ['empr pf'], example1: '1800', example2: '0' },
-  { key: 'tds', header: 'TDS', aliases: ['income tax'], example1: '0', example2: '0' },
-  { key: 'pt', header: 'PT', aliases: ['professional tax'], example1: '200', example2: '0' },
-  { key: 'workingDays', header: 'Working Days', aliases: ['total days'], example1: '30', example2: '30' },
-  { key: 'insuranceProvider', header: 'Insurance Provider', aliases: ['insurer'], example1: 'Star Health', example2: '' },
-  { key: 'insurancePolicyNumber', header: 'Insurance Policy Number', aliases: ['policy number'], example1: 'SH-POL-2026-889', example2: '' },
-  { key: 'insuranceMemberId', header: 'Insurance Member ID', aliases: ['member id'], example1: 'SHM-99102', example2: '' },
+  { key: 'whatsapp', header: 'WhatsApp Number', aliases: ['whatsapp'], example1: '', example2: '' },
+  { key: 'emergencyContactName', header: 'Emergency Contact Name', aliases: ['emergency name'], example1: '', example2: '' },
+  { key: 'emergencyPhone', header: 'Emergency Phone', aliases: ['emergency number'], example1: '', example2: '' },
+  { key: 'permanentAddress', header: 'Permanent Address', aliases: ['perm address'], example1: '', example2: '' },
+  { key: 'currentAddress', header: 'Current Address', aliases: ['address', 'present address'], example1: '', example2: '' },
+  { key: 'qualification', header: 'Qualification', aliases: ['education', 'degree'], example1: '', example2: '' },
+  { key: 'joiningDate', header: 'Joining Date (YYYY-MM-DD)', aliases: ['joining date', 'doj', 'date of joining'], required: true, example1: '', example2: '' },
+  { key: 'previousCompany', header: 'Previous Company', aliases: ['last company'], example1: '', example2: '' },
+  { key: 'previousCtc', header: 'Previous CTC', aliases: ['last ctc'], example1: '', example2: '' },
+  { key: 'accountHolderName', header: 'Account Holder Name', aliases: ['bank holder'], example1: '', example2: '' },
+  { key: 'accountNumber', header: 'Bank Account Number', aliases: ['account number', 'bank account'], example1: '', example2: '' },
+  { key: 'ifscCode', header: 'IFSC Code', aliases: ['ifsc'], example1: '', example2: '' },
+  { key: 'bankBranch', header: 'Bank Branch', aliases: ['branch'], example1: '', example2: '' },
+  { key: 'upiId', header: 'UPI ID', aliases: ['upi'], example1: '', example2: '' },
+  { key: 'aadharNumber', header: 'Aadhar Number', aliases: ['aadhaar', 'aadhar'], example1: '', example2: '' },
+  { key: 'panNumber', header: 'PAN Number', aliases: ['pan'], example1: '', example2: '' },
+  { key: 'grossSalary', header: 'Gross Salary', aliases: ['gross', 'monthly gross', 'ctc monthly'], example1: '', example2: '' },
+  { key: 'basicSalary', header: 'Basic Salary', aliases: ['basic'], example1: '', example2: '' },
+  { key: 'hra', header: 'HRA', aliases: ['house rent allowance'], example1: '', example2: '' },
+  { key: 'otherAllowances', header: 'Other / Special Allowances', aliases: ['other allowances', 'special allowance'], example1: '', example2: '' },
+  { key: 'employeePf', header: 'Employee PF', aliases: ['pf', 'emp pf'], example1: '', example2: '' },
+  { key: 'employerPf', header: 'Employer PF', aliases: ['empr pf'], example1: '', example2: '' },
+  { key: 'tds', header: 'TDS', aliases: ['income tax'], example1: '', example2: '' },
+  { key: 'pt', header: 'PT', aliases: ['professional tax'], example1: '', example2: '' },
+  { key: 'workingDays', header: 'Working Days', aliases: ['total days'], example1: '', example2: '' },
+  { key: 'insuranceProvider', header: 'Insurance Provider', aliases: ['insurer'], example1: '', example2: '' },
+  { key: 'insurancePolicyNumber', header: 'Insurance Policy Number', aliases: ['policy number'], example1: '', example2: '' },
+  { key: 'insuranceMemberId', header: 'Insurance Member ID', aliases: ['member id'], example1: '', example2: '' },
   { key: 'linkedin', header: 'LinkedIn', aliases: [], example1: '', example2: '' },
   { key: 'instagram', header: 'Instagram', aliases: [], example1: '', example2: '' },
-  { key: 'shirtSize', header: 'T-Shirt Size', aliases: ['shirt size'], example1: 'L', example2: 'M' },
-  { key: 'languagesKnown', header: 'Languages Known', aliases: ['languages'], example1: 'Telugu, English, Hindi', example2: 'Telugu, English' },
+  { key: 'shirtSize', header: 'T-Shirt Size', aliases: ['shirt size'], example1: '', example2: '' },
+  { key: 'languagesKnown', header: 'Languages Known', aliases: ['languages'], example1: '', example2: '' },
 ];
 
 export interface BulkImportRowData {
@@ -144,12 +145,15 @@ export interface StagedImportRow {
   uploadedAt: string;
 }
 
-export function buildSampleTemplateCsv(includeExamples: boolean): string {
-  const headerLine = BULK_IMPORT_COLUMNS.map((c) => escapeCsvCell(c.header)).join(',');
-  if (!includeExamples) return `\uFEFF${headerLine}`;
-  const ex1 = BULK_IMPORT_COLUMNS.map((c) => escapeCsvCell(c.example1)).join(',');
-  const ex2 = BULK_IMPORT_COLUMNS.map((c) => escapeCsvCell(c.example2)).join(',');
-  return `\uFEFF${headerLine}\n${ex1}\n${ex2}`;
+export function buildSampleTemplateCsv(includeExamples: boolean, departments:DepartmentRecord[]=[], entities:{id:string;name:string}[]=[]): string {
+  const headerLine = BULK_IMPORT_COLUMNS.map(c=>escapeCsvCell(c.header)).join(',');
+  if(!includeExamples)return '\uFEFF'+headerLine;
+  const row=(n:number)=>{
+    const entity=entities[(n-1)%Math.max(entities.length,1)]?.name||'';
+    const example:Record<string,string>={squadId:'DEMO-'+n,entity,department:departmentOptions(departments,entities,entity)[0]||'',designation:'Sample Coordinator',employmentType:'Full-Time',firstName:'Sample',lastName:n===1?'One':'Two',email:'sample'+n+'@example.test',dob:'2000-01-01',joiningDate:'2026-01-01'};
+    return BULK_IMPORT_COLUMNS.map(c=>escapeCsvCell(example[c.key]||'')).join(',');
+  };
+  return '\uFEFF'+headerLine+'\n'+row(1)+'\n'+row(2);
 }
 
 /** Unwraps Excel exact-text notation like ="50100234567891" or leading apostrophe text markers */
@@ -270,24 +274,11 @@ function parseNumberCell(raw: string, fallback = 0): number {
   return Number.isFinite(num) && num >= 0 ? Math.round(num) : fallback;
 }
 
-function matchEntity(raw: string): EntityName {
-  const lower = (raw || '').trim().toLowerCase();
-  const found = ENTITIES.find((e) => e.toLowerCase() === lower);
-  if (found) return found;
-  const partial = ENTITIES.find(
-    (e) => lower && (e.toLowerCase().includes(lower) || lower.includes(e.toLowerCase()))
-  );
-  return partial || 'Shreyas Media';
+function matchEntity(raw:string,entities:{id:string;name:string}[]):EntityName {
+  return entities.find(e=>e.name.toLowerCase()===raw.trim().toLowerCase())?.name||'';
 }
-
-function matchDepartment(raw: string): DepartmentName {
-  const lower = (raw || '').trim().toLowerCase();
-  const found = DEPARTMENTS.find((d) => d.toLowerCase() === lower);
-  if (found) return found;
-  const partial = DEPARTMENTS.find(
-    (d) => lower && (d.toLowerCase().includes(lower) || lower.includes(d.toLowerCase().split(' ')[0]))
-  );
-  return partial || 'Events & Execution';
+function matchDepartment(raw:string,departments:DepartmentRecord[],entities:{id:string;name:string}[],entity:string):DepartmentName{
+ return entity?departmentOptions(departments,entities,entity).find(d=>d.toLowerCase()===raw.trim().toLowerCase())||'':'';
 }
 
 function matchEmploymentType(raw: string): EmploymentType {
@@ -327,7 +318,7 @@ function matchShirt(raw: string): ShirtSize {
 
 export function parseCsvToStagedRows(
   rawText: string,
-  defaultWorkingDays = 30
+  defaultWorkingDays = 30, departments:DepartmentRecord[]=[], entities:{id:string;name:string}[]=[]
 ): { rows: StagedImportRow[]; error?: string } {
   const matrix = parseCsvMatrix(rawText);
   if (matrix.length < 2) {
@@ -386,10 +377,11 @@ export function parseCsvToStagedRows(
     const other = otherRaw > 0 ? otherRaw : Math.max(0, gross - basic - hra);
 
     const phone = get('phone');
+    const entity=matchEntity(get('entity'),entities);
     const data: BulkImportRowData = {
       squadId: get('squadId').toUpperCase(),
-      entity: matchEntity(get('entity')),
-      department: matchDepartment(get('department')),
+      entity,
+      department: matchDepartment(get('department'),departments,entities,entity),
       designation: get('designation'),
       employmentType: matchEmploymentType(get('employmentType')),
       poc: get('poc'),
@@ -556,14 +548,14 @@ export function buildActiveEmployeeFromImport(
     salaryAdvances: [],
     payslips: [],
     insurance: {
-      provider: row.insuranceProvider.trim() || 'Pending Assignment',
+      provider: row.insuranceProvider.trim(),
       policyNumber: row.insurancePolicyNumber.trim(),
       memberId: row.insuranceMemberId.trim(),
-      planType: 'Individual Comprehensive',
-      sumInsured: 500000,
-      validFrom: row.joiningDate || now.slice(0, 10),
+      planType: '',
+      sumInsured: 0,
+      validFrom: '',
       validTill: '',
-      tpaContact: '1800-425-9900',
+      tpaContact: '',
     },
     activityLogs: [
       {

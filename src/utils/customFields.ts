@@ -159,78 +159,6 @@ export function makeCustomFieldId(): string {
   return `cf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function createDefaultCustomFields(): CustomFieldDefinition[] {
-  const now = new Date().toISOString();
-  return [
-    {
-      id: 'cf_default_reporting_manager',
-      scope: 'employee-employment',
-      key: 'reporting_manager',
-      label: 'Reporting Manager',
-      type: 'text',
-      placeholder: 'e.g., Siva Prasad',
-      required: false,
-      showInList: true,
-      enabled: true,
-      order: 1,
-      createdAt: now,
-    },
-    {
-      id: 'cf_default_work_mode',
-      scope: 'employee-employment',
-      key: 'work_mode',
-      label: 'Work Mode',
-      type: 'select',
-      options: ['In-Office', 'Hybrid', 'Remote', 'On-Site Events'],
-      required: false,
-      showInList: true,
-      defaultValue: 'In-Office',
-      enabled: true,
-      order: 2,
-      createdAt: now,
-    },
-    {
-      id: 'cf_default_uan',
-      scope: 'employee-bank',
-      key: 'uan_number',
-      label: 'PF UAN Number',
-      type: 'text',
-      placeholder: '12-digit UAN',
-      required: false,
-      showInList: false,
-      enabled: true,
-      order: 1,
-      createdAt: now,
-    },
-    {
-      id: 'cf_default_nominee',
-      scope: 'employee-insurance',
-      key: 'insurance_nominee',
-      label: 'Insurance Nominee',
-      type: 'text',
-      placeholder: 'Full name & relation',
-      required: false,
-      showInList: true,
-      enabled: true,
-      order: 1,
-      createdAt: now,
-    },
-    {
-      id: 'cf_default_contact_gst',
-      scope: 'contact',
-      key: 'vendor_gstin',
-      label: 'GSTIN / Reference ID',
-      type: 'text',
-      placeholder: 'Optional GST or reference code',
-      required: false,
-      showInList: true,
-      enabled: true,
-      order: 1,
-      createdAt: now,
-    },
-  ];
-}
-
 export function formatCustomFieldDisplayValue(
   field: CustomFieldDefinition,
   rawValue: string | undefined
@@ -252,12 +180,12 @@ export function formatCustomFieldDisplayValue(
 export function loadCustomFields(): CustomFieldDefinition[] {
   try {
     const raw = workspaceStorage.getItem(CUSTOM_FIELDS_STORAGE_KEY);
-    if (!raw) return createDefaultCustomFields();
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed as CustomFieldDefinition[];
-    return createDefaultCustomFields();
+    return [];
   } catch {
-    return createDefaultCustomFields();
+    return [];
   }
 }
 

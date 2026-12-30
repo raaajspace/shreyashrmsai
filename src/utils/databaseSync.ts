@@ -52,8 +52,7 @@ export function loadDatabaseSyncPrefs(): DatabaseSyncPreferences {
     return {
       ...DEFAULT_DB_SYNC_PREFS,
       ...parsed,
-      // Require an explicit opt-in each authenticated dashboard session.
-      autoSync: false,
+      autoSync: parsed.preferredMode === 'mysql',
       ...(parsed.preferredMode === 'mysql' ? { lastSyncedAt: undefined, lastSyncDirection: undefined } : {}),
       workspaceKey: sanitizeWorkspaceKey(parsed.workspaceKey || DEFAULT_DB_SYNC_PREFS.workspaceKey),
       tableName: sanitizeTableName(parsed.tableName || DEFAULT_DB_SYNC_PREFS.tableName),

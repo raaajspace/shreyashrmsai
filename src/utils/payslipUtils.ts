@@ -224,32 +224,3 @@ export function getSuggestedPaidDaysForJoiner(
   }
   return { paidDays: totalDaysInMonth, isMidMonthJoiner: false };
 }
-
-export const SAMPLE_PAYSLIP_RECORD: PayslipRecord = {
-  id: 'sample-ps-nov-2026',
-  month: 'November 2026',
-  payDate: '2026-11-10',
-  generatedAt: '2026-11-10T10:00:00.000Z',
-  totalDaysInMonth: 30,
-  workingDays: 30,
-  paidDays: 30,
-  lopDays: 0,
-  basicSalary: 75000,
-  hra: 45000,
-  otherAllowances: 30000,
-  additions: [{ id: 'add-diwali', label: 'Diwali Bonus', amount: 3000 }],
-  grossSalary: 153000,
-  tds: 0,
-  employeePf: 0,
-  employerPf: 1800,
-  pt: 200,
-  lopDeduction: 0,
-  advanceDeduction: 0,
-  totalDeductions: 200,
-  netSalary: 152800,
-  transactionId: 'HDFCN2026111044821',
-  status: 'Paid',
-  entityName: 'Wassap Media',
-  entityLegalName: 'Wassap Media Private Limited',
-  entityAddress: 'Madhuvihar, 5th Floor, Jubilee Hills Road No 7, Hyderabad, India',
-};

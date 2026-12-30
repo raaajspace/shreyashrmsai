@@ -1,5 +1,4 @@
-import { workspaceStorage } from '../utils/workspaceStorage';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CalendarDays,
@@ -30,9 +29,8 @@ import type {
   ReimbursementRecord,
   ReimbursementType,
 } from '../types/employee';
-import { EMP_STORAGE_KEY, ENTITIES_STORAGE_KEY } from './DashboardShell';
-import { createSeedEmployees } from '../data/seedEmployees';
-import { createDefaultEntities, isSafeImageOrDocUrl } from '../utils/settingsDefaults';
+import { isSafeImageOrDocUrl } from '../utils/settingsDefaults';
+import {getEmployeeWorkspace,mutateEmployeeWorkspace,type PortalData} from '../utils/employeePortalApi';
 import { formatDate, getFullName, readFileAsDataUrl } from '../utils/hrms';
 import { PayslipDocument } from './PayslipDocument';
 import { printSinglePayslip } from '../utils/printPayslip';
@@ -46,11 +44,7 @@ import {
   computeInclusiveLeaveDays,
   formatDateTimeReadable,
   formatFileSize,
-  loadEmployeeRequestsFromStorage,
-  loadReimbursementsFromStorage,
   readFilesAsReimbursementBills,
-  saveEmployeeRequestsToStorage,
-  saveReimbursementsToStorage,
 } from '../utils/reimbursementsAndRequests';
 
 interface EmployeePortalProps {
@@ -60,33 +54,12 @@ interface EmployeePortalProps {
 
 type PortalTab =
   | 'profile'
+  | 'documents'
   | 'payslips'
   | 'bank'
   | 'reimbursements'
   | 'leave'
   | 'requests';
-
-function loadEmployees(): Employee[] {
-  try {
-    const raw = workspaceStorage.getItem(EMP_STORAGE_KEY);
-    if (raw === null) return createSeedEmployees();
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as Employee[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function loadEntities(): EntityRecord[] {
-  try {
-    const raw = workspaceStorage.getItem(ENTITIES_STORAGE_KEY);
-    if (!raw) return createDefaultEntities();
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as EntityRecord[]) : createDefaultEntities();
-  } catch {
-    return createDefaultEntities();
-  }
-}
 
 function defaultDateTimeLocal(): string {
   const now = new Date();
@@ -94,16 +67,27 @@ function defaultDateTimeLocal(): string {
   return new Date(now.getTime() - offset).toISOString().slice(0, 16);
 }
 
-export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
-  const [employees, setEmployees] = useState<Employee[]>(() => loadEmployees());
-  const [entities] = useState<EntityRecord[]>(() => loadEntities());
-  const [reimbursements, setReimbursements] = useState<ReimbursementRecord[]>(() =>
-    loadReimbursementsFromStorage()
-  );
-  const [requests, setRequests] = useState<EmployeeRequestRecord[]>(() =>
-    loadEmployeeRequestsFromStorage()
-  );
-
+export function EmployeePortal({employeeId,onSignOut}:EmployeePortalProps){
+  const [data,setData]=useState<PortalData|null>(null);
+  const [error,setError]=useState('');
+  const [revoked,setRevoked]=useState(false);
+  const busy=useRef(false);
+  const apply=(value:PortalData)=>setData(old=>!old||value.updatedAt>=old.updatedAt?value:old);
+  useEffect(()=>{
+    const c=new AbortController();
+    const refresh=async()=>{if(busy.current)return;try{const v=await getEmployeeWorkspace(c.signal);if(!c.signal.aborted){apply(v);setError('');}}catch(e){if(!c.signal.aborted){setError((e as Error).message);if((e as any).status===401){setRevoked(true);setData(null);}}}};
+    void refresh();const timer=window.setInterval(refresh,5000);window.addEventListener('focus',refresh);
+    return()=>{c.abort();clearInterval(timer);window.removeEventListener('focus',refresh);};
+  },[employeeId]);
+  const mutate=async(body:unknown)=>{
+    if(busy.current)throw Error('Another request is saving. Please wait.');
+    busy.current=true;try{apply(await mutateEmployeeWorkspace(body));setError('');}catch(e){if((e as any).status===401){setRevoked(true);setData(null);}throw e;}finally{busy.current=false;}
+  };
+  if(!data||revoked)return <main className="flex min-h-screen flex-col items-center justify-center gap-5 bg-[#f0f4f9] p-6"><p role="status">{error||'Loading your employee records…'}</p><button onClick={onSignOut} className="rounded-full border px-5 py-2">Back to sign in</button></main>;
+  return <>{error&&<p role="alert" className="bg-[#fff4e5] p-3 text-center text-sm">{error} — showing last confirmed data.</p>}<EmployeePortalBody employeeId={employeeId} data={data} mutate={mutate} onSignOut={onSignOut}/></>;
+}
+function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalProps&{data:PortalData;mutate:(body:unknown)=>Promise<void>}) {
+  const employees=[data.employee],entities=data.entities,reimbursements=data.reimbursements,requests=data.employeeRequests;
   const [tab, setTab] = useState<PortalTab>('profile');
   const [toast, setToast] = useState('');
   const [previewPayslip, setPreviewPayslip] = useState<PayslipRecord | null>(null);
@@ -196,15 +180,6 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
     );
   }
 
-  const persistEmployees = (next: Employee[]) => {
-    setEmployees(next);
-    try {
-      workspaceStorage.setItem(EMP_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota errors
-    }
-  };
-
   const myPayslips = employee.payslips.filter((p) => p.status !== 'Reversed');
   const myReimbursements = reimbursements
     .filter((r) => r.employeeId === employee.id)
@@ -236,34 +211,20 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
     }
     try {
       const dataUrl = await readFileAsDataUrl(file);
-      const next = employees.map((emp) =>
-        emp.id === employee.id ? { ...emp, dpDataUrl: dataUrl } : emp
-      );
-      persistEmployees(next);
+      await mutate({action:'profile',fields:{dpDataUrl:dataUrl}});
       showToast('Profile photo updated.');
     } catch {
       showToast('Unable to update photo.');
     }
   };
 
-  const handleSaveBasicContact = (e: React.FormEvent) => {
+  const handleSaveBasicContact = async (e: React.FormEvent) => {
     e.preventDefault();
-    const next = employees.map((emp) =>
-      emp.id === employee.id
-        ? {
-            ...emp,
-            phone: phoneInput.trim(),
-            currentAddress: addressInput.trim(),
-            emergencyContactName: emergencyNameInput.trim(),
-            emergencyPhone: emergencyPhoneInput.trim(),
-          }
-        : emp
-    );
-    persistEmployees(next);
-    showToast('Contact details saved.');
+    const fields={phone:phoneInput.trim(),currentAddress:addressInput.trim(),emergencyContactName:emergencyNameInput.trim(),emergencyPhone:emergencyPhoneInput.trim()};
+    try{await mutate({action:'profile',fields});showToast('Contact details saved.');}catch(e){showToast((e as Error).message);}
   };
 
-  const handleSubmitBankRequest = (e: React.FormEvent) => {
+  const handleSubmitBankRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bankNumber.trim() || !bankIfsc.trim()) {
       showToast('Account number and IFSC code are required.');
@@ -271,7 +232,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
     }
     const now = new Date().toISOString();
     const nextReq: EmployeeRequestRecord = {
-      id: `req-bank-${Date.now()}`,
+      id: `req-bank-${crypto.randomUUID()}`,
       employeeId: employee.id,
       squadId: employee.squadId,
       employeeName: getFullName(employee),
@@ -299,9 +260,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
       createdAt: now,
       updatedAt: now,
     };
-    const updated = [nextReq, ...requests];
-    setRequests(updated);
-    saveEmployeeRequestsToStorage(updated);
+    try{await mutate({action:'request',record:nextReq});}catch(e){showToast((e as Error).message);return;}
     setBankReason('');
     showToast('Bank update request sent to HR & Finance for approval.');
   };
@@ -316,7 +275,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
     else setReimbError('');
   };
 
-  const handleSubmitReimbursement = (e: React.FormEvent) => {
+  const handleSubmitReimbursement = async (e: React.FormEvent) => {
     e.preventDefault();
     const amt = Math.round(Number(reimbAmount) || 0);
     if (amt <= 0) {
@@ -329,7 +288,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
     }
     const now = new Date().toISOString();
     const item: ReimbursementRecord = {
-      id: `reimb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `reimb-${crypto.randomUUID()}`,
       employeeId: employee.id,
       squadId: employee.squadId,
       employeeName: getFullName(employee),
@@ -348,9 +307,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
       createdAt: now,
       updatedAt: now,
     };
-    const updated = [item, ...reimbursements];
-    setReimbursements(updated);
-    saveReimbursementsToStorage(updated);
+    try{await mutate({action:'reimbursement',record:item});}catch(e){setReimbError((e as Error).message);return;}
     setReimbModalOpen(false);
     setReimbAmount('');
     setReimbEvent('');
@@ -361,14 +318,12 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
     showToast('Reimbursement sent to HR, Accounts & Managers.');
   };
 
-  const handleDeleteOwnReimbursement = (id: string) => {
-    const updated = reimbursements.filter((r) => r.id !== id);
-    setReimbursements(updated);
-    saveReimbursementsToStorage(updated);
+  const handleDeleteOwnReimbursement = async (id: string) => {
+    try{await mutate({action:'delete-reimbursement',id});}catch(e){showToast((e as Error).message);return;}
     showToast('Pending claim deleted.');
   };
 
-  const handleSubmitLeave = (e: React.FormEvent) => {
+  const handleSubmitLeave = async (e: React.FormEvent) => {
     e.preventDefault();
     const days = computeInclusiveLeaveDays(leaveFrom, leaveTo);
     if (days <= 0) {
@@ -377,7 +332,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
     }
     const now = new Date().toISOString();
     const nextReq: EmployeeRequestRecord = {
-      id: `req-leave-${Date.now()}`,
+      id: `req-leave-${crypto.randomUUID()}`,
       employeeId: employee.id,
       squadId: employee.squadId,
       employeeName: getFullName(employee),
@@ -395,16 +350,14 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
       createdAt: now,
       updatedAt: now,
     };
-    const updated = [nextReq, ...requests];
-    setRequests(updated);
-    saveEmployeeRequestsToStorage(updated);
+    try{await mutate({action:'request',record:nextReq});}catch(e){showToast((e as Error).message);return;}
     setLeaveFrom('');
     setLeaveTo('');
     setLeaveReason('');
     showToast('Leave application submitted to HR & Manager.');
   };
 
-  const handleSubmitGeneralRequest = (e: React.FormEvent) => {
+  const handleSubmitGeneralRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reqSubject.trim() || !reqMessage.trim()) {
       showToast('Please enter a subject and message.');
@@ -412,7 +365,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
     }
     const now = new Date().toISOString();
     const nextReq: EmployeeRequestRecord = {
-      id: `req-gen-${Date.now()}`,
+      id: `req-gen-${crypto.randomUUID()}`,
       employeeId: employee.id,
       squadId: employee.squadId,
       employeeName: getFullName(employee),
@@ -426,9 +379,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
       createdAt: now,
       updatedAt: now,
     };
-    const updated = [nextReq, ...requests];
-    setRequests(updated);
-    saveEmployeeRequestsToStorage(updated);
+    try{await mutate({action:'request',record:nextReq});}catch(e){showToast((e as Error).message);return;}
     setReqSubject('');
     setReqMessage('');
     showToast(`Request sent to ${reqTeam} team.`);
@@ -436,6 +387,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
 
   const tabs: Array<{ id: PortalTab; label: string; icon: typeof UserCircle2 }> = [
     { id: 'profile', label: 'My Profile', icon: UserCircle2 },
+    { id: 'documents', label: 'My Documents & Assets', icon: FileText },
     { id: 'payslips', label: 'My Payslips', icon: FileText },
     { id: 'bank', label: 'Bank Details', icon: Landmark },
     { id: 'reimbursements', label: 'Reimbursements', icon: ReceiptIndianRupee },
@@ -685,6 +637,16 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
         )}
 
         {/* TAB 2: Payslips */}
+        {tab === 'documents' && (
+          <section className="space-y-5 rounded-2xl border bg-white p-6">
+            <h2 className="text-xl font-medium">My Documents</h2>
+            {!employee.documents?.length&&<p className="text-sm text-[#5f6368]">No documents yet.</p>}
+            {employee.documents?.map(d=><div key={d.id} className="flex items-center justify-between border-b py-3"><span>{d.name||d.category}</span>{d.fileDataUrl&&/^data:(?:application\/pdf|image\/(?:jpeg|png|webp));base64,/.test(d.fileDataUrl)&&<a download={d.fileName||'document'} href={d.fileDataUrl} className="text-sm text-[#0b57d0]">Download</a>}</div>)}
+            <h2 className="text-xl font-medium">My Assets</h2>
+            {!employee.assets?.length&&<p className="text-sm text-[#5f6368]">No assigned assets.</p>}
+            {employee.assets?.map(a=><div key={a.id} className="rounded-xl border p-3"><p className="font-medium">{a.assetName}</p><p className="text-sm text-[#5f6368]">{a.assetType} · {a.status}</p></div>)}
+          </section>
+        )}
         {tab === 'payslips' && (
           <section className="rounded-[24px] border border-[#e5e8ec] bg-white p-6">
             <h2 className="font-display text-[19px] font-medium text-[#1f1f1f]">

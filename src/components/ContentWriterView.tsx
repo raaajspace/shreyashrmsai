@@ -1,5 +1,5 @@
 import { workspaceStorage } from '../utils/workspaceStorage';
-import { useState } from 'react';
+import { useEffect,useState } from 'react';
 import {
   CheckCircle2,
   Copy,
@@ -125,6 +125,7 @@ export function ContentWriterView({ employees }: ContentWriterViewProps) {
   const [toast, setToast] = useState('');
   const [savedDrafts, setSavedDrafts] = useState<SavedDraft[]>(() => loadDrafts());
   const [showHistory, setShowHistory] = useState(false);
+  useEffect(()=>{const refresh=()=>setSavedDrafts(loadDrafts());window.addEventListener('workspace-extras-refreshed',refresh);return()=>window.removeEventListener('workspace-extras-refreshed',refresh);},[]);
 
   const recipient = employees.find((e) => e.id === recipientId) || null;
 
@@ -134,7 +135,7 @@ export function ContentWriterView({ employees }: ContentWriterViewProps) {
   };
 
   const persistDraft = (entry: SavedDraft) => {
-    const next = [entry, ...savedDrafts].slice(0, 25);
+    const next = [entry, ...savedDrafts];
     setSavedDrafts(next);
     try {
       workspaceStorage.setItem(WRITER_DRAFTS_KEY, JSON.stringify(next));

@@ -1,5 +1,9 @@
-import { workspaceStorage } from '../utils/workspaceStorage';
-import { createScopedPatch, type ScopePatch } from '../utils/roleScope';
+import {DepartmentsProvider} from './DepartmentsContext';
+import {DEPARTMENTS_STORAGE_KEY,resolveDepartments,validateDepartmentUpdate,renameAssignedDepartments,renameStagedDepartments,isAssignableDepartment,type DepartmentRecord} from '../utils/departments';
+import { workspaceStorage,refreshWorkspaceExtras } from '../utils/workspaceStorage';
+import {EMPTY_SETTINGS,EMPTY_DEFAULTS,EXTRA_KEYS,readExtraFields} from '../utils/workspaceState';
+import {useHostedSync} from './useHostedSync';
+import type {HostedWorkspace} from '../utils/hostedWorkspace';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Building2, ChevronRight, Database, Lock, LogOut, Menu, Search } from 'lucide-react';
@@ -13,7 +17,7 @@ import { DraftsQueueView } from './DraftsQueueView';
 import { EmployeeProfile } from './EmployeeProfile';
 import { FormalitiesView } from './FormalitiesView';
 import { GalaxyView } from './GalaxyView';
-import { holaRequest, inviteUrl, shareableInvite, type InviteVersion, type InviteList } from '../utils/holaApi';
+import { holaRequest, inviteUrl, shareableInvite, type InviteVersion } from '../utils/holaApi';
 import { blankEmployee } from '../utils/roleScope';
 import { InsurancesView } from './InsurancesView';
 import { InviteSquadModal } from './InviteSquadModal';
@@ -34,8 +38,6 @@ import { TrashView, type TrashedEmployeeEntry } from './TrashView';
 import { UniversalSearchModal } from './UniversalSearchModal';
 import { DEFAULT_VIEW_ID, findParentId, resolveActiveView } from '../config/navigation';
 import { CustomFieldsProvider } from '../context/CustomFieldsContext';
-import { generateDummyWorkspaceBundle } from '../data/dummyDataGenerator';
-import { createSeedEmployees } from '../data/seedEmployees';
 import type {
   AdminReminder,
   AdminUser,
@@ -75,21 +77,13 @@ import type {
 } from '../types/employee';
 import {
   COVER_IMAGES,
-  DEFAULT_APP_SETTINGS,
   calculateSalaryBreakdown,
-  createDefaultFestivals,
-  createDefaultReminders,
   generateNextSquadId,
   getFullName,
   getMonthlyAdvanceDeduction,
   makeLogId,
 } from '../utils/hrms';
 import {
-  DEFAULT_WORKSPACE_DEFAULTS,
-  createDefaultEntities,
-  createDefaultHrKtItems,
-  createDefaultInternalNotes,
-  createDefaultWorkspaceLogs,
   hasPermission,
 } from '../utils/settingsDefaults';
 import { DEFAULT_PAYSLIP_TEMPLATE } from '../utils/payslipUtils';
@@ -98,15 +92,12 @@ import {
   type BulkImportRowData,
   type StagedImportRow,
 } from '../utils/bulkImportUtils';
-import { createDefaultLetterTemplates } from '../utils/letterDefaults';
 import {
   CONTACTS_STORAGE_KEY,
-  createDefaultContacts,
 } from '../utils/contactsDefaults';
 import {
   GENERATED_POSTERS_STORAGE_KEY,
   POSTER_TEMPLATES_STORAGE_KEY,
-  createDefaultPosterTemplates,
 } from '../utils/posterDefaults';
 import {
   hasActivePayslipForMonth,
@@ -115,26 +106,20 @@ import {
 import {
   CUSTOM_FIELDS_STORAGE_KEY,
   CUSTOM_FIELD_VALUES_STORAGE_KEY,
-  createDefaultCustomFields,
   loadCustomFields,
   loadCustomFieldValues,
 } from '../utils/customFields';
 import {
   ASSETS_STORAGE_KEY,
-  createDefaultManagedAssets,
 } from '../utils/assetManagementUtils';
-import { createDefaultAiLlms, saveAiLlmConfigs } from '../utils/aiRouter';
 import {
   loadDatabaseSyncPrefs,
-  pushWorkspaceToDatabase,
   saveDatabaseSyncPrefs,
   type WorkspaceSnapshotPayload,
 } from '../utils/databaseSync';
 import {
   EMPLOYEE_REQUESTS_STORAGE_KEY,
   REIMBURSEMENTS_STORAGE_KEY,
-  createSampleEmployeeRequests,
-  createSampleReimbursements,
 } from '../utils/reimbursementsAndRequests';
 
 export const EMP_STORAGE_KEY = 'shreyas_hrms_employees_v2';
@@ -161,7 +146,7 @@ interface DashboardShellProps {
   roleName: string;
   permissions: PermissionKey[] | null;
   onSignOut: () => void;
-  scoped?: {workspaceKey:string;updatedAt:string;save:(patch:ScopePatch)=>Promise<void>;reload:()=>Promise<void>;adoptVersion:(previous:string,next:string)=>void};
+  hosted:HostedWorkspace;
 }
 
 function loadEmployees(): Employee[] {
@@ -198,21 +183,22 @@ function loadSettings(): AppSettings {
     if (raw !== null) {
       const parsed = JSON.parse(raw) as Partial<AppSettings>;
       return {
+        ...parsed,
         assetTypes: Array.isArray(parsed.assetTypes)
           ? parsed.assetTypes
-          : DEFAULT_APP_SETTINGS.assetTypes,
+          : EMPTY_SETTINGS.assetTypes,
         entryChecklistTemplate: Array.isArray(parsed.entryChecklistTemplate)
           ? parsed.entryChecklistTemplate
-          : DEFAULT_APP_SETTINGS.entryChecklistTemplate,
+          : EMPTY_SETTINGS.entryChecklistTemplate,
         exitChecklistTemplate: Array.isArray(parsed.exitChecklistTemplate)
           ? parsed.exitChecklistTemplate
-          : DEFAULT_APP_SETTINGS.exitChecklistTemplate,
+          : EMPTY_SETTINGS.exitChecklistTemplate,
       };
     }
   } catch {
     // Fallback
   }
-  return DEFAULT_APP_SETTINGS;
+  return EMPTY_SETTINGS;
 }
 
 function loadFestivals(): Festival[] {
@@ -225,7 +211,7 @@ function loadFestivals(): Festival[] {
   } catch {
     // Fallback
   }
-  return createDefaultFestivals();
+  return [];
 }
 
 function loadReminders(): AdminReminder[] {
@@ -238,7 +224,7 @@ function loadReminders(): AdminReminder[] {
   } catch {
     // Fallback
   }
-  return createDefaultReminders();
+  return [];
 }
 
 function loadReadNotifs(): string[] {
@@ -286,12 +272,12 @@ function loadWorkspaceDefaults(): WorkspaceDefaults {
   try {
     const raw = workspaceStorage.getItem(WORKSPACE_DEFAULTS_STORAGE_KEY);
     if (raw) {
-      return { ...DEFAULT_WORKSPACE_DEFAULTS, ...(JSON.parse(raw) as Partial<WorkspaceDefaults>) };
+      return { ...EMPTY_DEFAULTS, ...(JSON.parse(raw) as Partial<WorkspaceDefaults>) };
     }
   } catch {
     // Fallback
   }
-  return DEFAULT_WORKSPACE_DEFAULTS;
+  return EMPTY_DEFAULTS;
 }
 
 function loadPayslipTemplate(): PayslipTemplateConfig {
@@ -326,7 +312,7 @@ export function buildDraftEmployeeRecord(params: {
     id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     squadId: 'PENDING',
     entity: ext.entity || '',
-    department: ext.department || 'Events & Execution',
+    department: ext.department || '',
     designation: ext.designation || 'Pending Assignment',
     employmentType: ext.employmentType || 'Full-Time',
     status: 'Draft',
@@ -395,14 +381,14 @@ export function buildDraftEmployeeRecord(params: {
     salaryAdvances: [],
     payslips: [],
     insurance: {
-      provider: 'Pending Assignment',
+      provider: '',
       policyNumber: '',
       memberId: '',
-      planType: 'Individual Comprehensive',
-      sumInsured: 500000,
-      validFrom: new Date().toISOString().slice(0, 10),
+      planType: '',
+      sumInsured: 0,
+      validFrom: '',
       validTill: '',
-      tpaContact: '1800-425-9900',
+      tpaContact: '',
     },
     activityLogs: [
       {
@@ -429,7 +415,7 @@ export function DashboardShell({
   roleName,
   permissions,
   onSignOut,
-  scoped,
+  hosted,
 }: DashboardShellProps) {
   const [employees, setEmployees] = useState<Employee[]>(() => loadEmployees());
   const [invites, setInvites] = useState<InviteRecord[]>(() => loadInvites());
@@ -438,19 +424,20 @@ export function DashboardShell({
   const [reminders, setReminders] = useState<AdminReminder[]>(() => loadReminders());
   const [readNotifIds, setReadNotifIds] = useState<string[]>(() => loadReadNotifs());
   const [entities, setEntities] = useState<EntityRecord[]>(() =>
-    loadJsonArray(ENTITIES_STORAGE_KEY, createDefaultEntities)
+    loadJsonArray(ENTITIES_STORAGE_KEY, () => [])
   );
+  const [departments,setDepartments]=useState<DepartmentRecord[]>(()=>loadJsonArray(DEPARTMENTS_STORAGE_KEY,()=>resolveDepartments(undefined,employees)));
   const [admins, setAdmins] = useState<AdminUser[]>(() =>
     loadJsonArray(ADMINS_STORAGE_KEY, () => [])
   );
   const [workspaceLogs, setWorkspaceLogs] = useState<WorkspaceLogEntry[]>(() =>
-    loadJsonArray(WORKSPACE_LOGS_STORAGE_KEY, createDefaultWorkspaceLogs)
+    loadJsonArray(WORKSPACE_LOGS_STORAGE_KEY, () => [])
   );
   const [internalNotes, setInternalNotes] = useState<InternalHrNote[]>(() =>
-    loadJsonArray(INTERNAL_NOTES_STORAGE_KEY, createDefaultInternalNotes)
+    loadJsonArray(INTERNAL_NOTES_STORAGE_KEY, () => [])
   );
   const [ktItems, setKtItems] = useState<HrKtItem[]>(() =>
-    loadJsonArray(HR_KT_STORAGE_KEY, createDefaultHrKtItems)
+    loadJsonArray(HR_KT_STORAGE_KEY, () => [])
   );
   const [workspaceDefaults, setWorkspaceDefaults] = useState<WorkspaceDefaults>(() =>
     loadWorkspaceDefaults()
@@ -469,19 +456,19 @@ export function DashboardShell({
     monthValue?: string;
   }>({});
   const [letterTemplates, setLetterTemplates] = useState<LetterTemplate[]>(() =>
-    loadJsonArray(LETTERS_STORAGE_KEY, createDefaultLetterTemplates)
+    loadJsonArray(LETTERS_STORAGE_KEY, () => [])
   );
   const [stagedImports, setStagedImports] = useState<StagedImportRow[]>(() =>
     loadJsonArray(BULK_IMPORT_STORAGE_KEY, () => [])
   );
   const [posterTemplates, setPosterTemplates] = useState<PosterTemplate[]>(() =>
-    loadJsonArray(POSTER_TEMPLATES_STORAGE_KEY, createDefaultPosterTemplates)
+    loadJsonArray(POSTER_TEMPLATES_STORAGE_KEY, () => [])
   );
   const [generatedPosters, setGeneratedPosters] = useState<GeneratedPosterRecord[]>(() =>
     loadJsonArray(GENERATED_POSTERS_STORAGE_KEY, () => [])
   );
   const [contacts, setContacts] = useState<ContactRecord[]>(() =>
-    loadJsonArray(CONTACTS_STORAGE_KEY, createDefaultContacts)
+    loadJsonArray(CONTACTS_STORAGE_KEY, () => [])
   );
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>(() =>
     loadCustomFields()
@@ -490,13 +477,13 @@ export function DashboardShell({
     loadCustomFieldValues()
   );
   const [managedAssets, setManagedAssets] = useState<ManagedAsset[]>(() =>
-    loadJsonArray(ASSETS_STORAGE_KEY, () => createDefaultManagedAssets(employees))
+    loadJsonArray(ASSETS_STORAGE_KEY, () => [])
   );
   const [reimbursements, setReimbursements] = useState<ReimbursementRecord[]>(() =>
-    loadJsonArray(REIMBURSEMENTS_STORAGE_KEY, () => createSampleReimbursements(employees))
+    loadJsonArray(REIMBURSEMENTS_STORAGE_KEY, () => [])
   );
   const [employeeRequests, setEmployeeRequests] = useState<EmployeeRequestRecord[]>(() =>
-    loadJsonArray(EMPLOYEE_REQUESTS_STORAGE_KEY, () => createSampleEmployeeRequests(employees))
+    loadJsonArray(EMPLOYEE_REQUESTS_STORAGE_KEY, () => [])
   );
   const [trashedEmployees, setTrashedEmployees] = useState<TrashedEmployeeEntry[]>(() =>
     loadJsonArray('shreyas_hrms_trash_v1', () => [])
@@ -510,8 +497,8 @@ export function DashboardShell({
     }
   });
   const [dbSyncPrefs, setDbSyncPrefs] = useState<DatabaseSyncPreferences>(loadDatabaseSyncPrefs);
-  const hasMountedAutoSyncRef = useRef(false);
-  const suppressNextAutoSyncRef = useRef(false);
+  const [,refreshExtras]=useState(0);
+  useEffect(()=>{const refresh=()=>refreshExtras(v=>v+1);window.addEventListener('workspace-extras-changed',refresh);return()=>window.removeEventListener('workspace-extras-changed',refresh);},[]);
 
   // Both verified hosted roles have full access. Legacy browser admin
   // records never determine server permissions or tenant scope.
@@ -592,6 +579,7 @@ export function DashboardShell({
         if (hasPermission(permissions, 'formalities.exit')) set.add('formalities-exit');
         if (
           hasPermission(permissions, 'settings.entities') ||
+          hasPermission(permissions, 'settings.departments') ||
           hasPermission(permissions, 'settings.database') ||
           hasPermission(permissions, 'settings.roles') ||
           hasPermission(permissions, 'settings.checklists') ||
@@ -733,6 +721,8 @@ export function DashboardShell({
       // Ignore quota errors
     }
   }, [entities]);
+
+  useEffect(()=>{try{workspaceStorage.setItem(DEPARTMENTS_STORAGE_KEY,JSON.stringify(departments));}catch{}},[departments]);
 
   useEffect(() => {
     try {
@@ -1009,15 +999,11 @@ export function DashboardShell({
     }));
   };
 
-  const adoptInviteVersion = (r:InviteVersion) => {
-    setDbSyncPrefs(p=>p.lastSyncedAt===r.previousUpdatedAt?{...p,lastSyncedAt:r.updatedAt}:p);
-    scoped?.adoptVersion(r.previousUpdatedAt,r.updatedAt);
-  };
   const handleCreateInvite = async (details:{name:string;mobile:string;email:string;entity:string;replaceToken?:string}) => {
+    if(!await sync.flush())throw Error('Wait for pending workspace changes to save before creating an invite.');
     const r=await holaRequest<{invite:InviteRecord}&InviteVersion>('invites',details);
     setInvites(prev=>[r.invite,...prev.filter(i=>i.token!==r.invite.token&&i.token!==details.replaceToken)]);
-    if(scopedBaseline.current){const old=(scopedBaseline.current.invites||[]) as InviteRecord[];scopedBaseline.current.invites=[r.invite,...old.filter(i=>i.token!==details.replaceToken&&i.token!==r.invite.token)];}
-    adoptInviteVersion(r);return r.invite;
+    return r.invite;
   };
   const handleCreateDraft = async (seed: {
     name: string;
@@ -1028,9 +1014,10 @@ export function DashboardShell({
     sourceLabel: string; entity?:string;
   }) => {
     const invite=invites.find(i=>i.token===seed.inviteToken);
-    if(invite&&invite.expiresAt&&invite.status==='Sent'){const r=await holaRequest<InviteVersion>('cancel',{token:invite.token});adoptInviteVersion(r);if(scopedBaseline.current)scopedBaseline.current.invites=((scopedBaseline.current.invites||[]) as InviteRecord[]).map(i=>i.token===invite.token?{...i,status:'Drafted'}:i);}
+    if(invite&&invite.expiresAt&&invite.status==='Sent'){await holaRequest<InviteVersion>('cancel',{token:invite.token});}
     const entity=invite?.entity||seed.entity||entities[0]?.name||'';
-    const newDraft = buildDraftEmployeeRecord({...seed,extracted:{...seed.extracted,entity}});
+    const department=seed.extracted?.department&&isAssignableDepartment(departments,entities,entity,seed.extracted.department)?seed.extracted.department:'';
+    const newDraft = buildDraftEmployeeRecord({...seed,extracted:{...seed.extracted,entity,department}});
     setEmployees((prev) => [newDraft, ...prev]);
     if (seed.inviteToken) {
       setInvites((prev) =>
@@ -1064,9 +1051,10 @@ export function DashboardShell({
       portalEnabled?: boolean;
     }
   ) => {
+    if(!isAssignableDepartment(departments,entities,publishData.entity,publishData.department)){window.alert('Choose an active department for this entity.');return;}
     setEmployees((prev) =>
       prev.map((emp) => {
-        if (emp.id !== employeeId) return emp;
+        if (emp.id !== employeeId || emp.status !== 'Draft') return emp;
         const docs = [...emp.documents];
         if (publishData.offerLetterFileName) {
           docs.unshift({
@@ -1311,6 +1299,8 @@ export function DashboardShell({
     section: string,
     summary?: string
   ) => {
+    const current=employees.find(e=>e.id===employeeId);
+    if(current&&(patch.department!==undefined&&patch.department!==current.department||patch.entity!==undefined&&patch.entity!==current.entity)&&!isAssignableDepartment(departments,entities,patch.entity??current.entity,patch.department??current.department)){window.alert('Choose an active department for this entity.');return;}
     setEmployees((prev) =>
       prev.map((emp) => {
         if (emp.id !== employeeId) return emp;
@@ -2041,6 +2031,8 @@ export function DashboardShell({
     employeeId: string,
     rev: Omit<DesignationRevision, 'id' | 'updatedBy'>
   ) => {
+    const current=employees.find(e=>e.id===employeeId);
+    if((current?.department!==rev.newDepartment||current?.entity!==rev.newEntity)&&!isAssignableDepartment(departments,entities,rev.newEntity,rev.newDepartment)){window.alert('Choose an active department for this entity.');return;}
     setEmployees((prev) =>
       prev.map((emp) =>
         emp.id !== employeeId
@@ -2301,6 +2293,15 @@ export function DashboardShell({
     ]);
   };
 
+  const handleUpdateDepartments=(raw:DepartmentRecord[])=>{
+    if(!hasPermission(permissions,'settings.departments'))throw Error('Department management permission required.');
+    const next=validateDepartmentUpdate(departments,raw,employees,entities,stagedImports);
+    setEmployees(prev=>renameAssignedDepartments(prev,departments,next));
+    setStagedImports(prev=>renameStagedDepartments(prev,departments,next));
+    setDepartments(next);
+    appendWorkspaceLog('Teams & Departments','Departments Updated','Department directory and current assignments updated.');
+  };
+
   const handleAddEntity = (entity: Omit<EntityRecord, 'id' | 'createdAt' | 'updatedAt'>) => {
     const now = new Date().toISOString();
     setEntities((prev) => [
@@ -2524,6 +2525,7 @@ export function DashboardShell({
     const sentMeta = new Map<string, { employeeId: string; squadId: string }>();
 
     for (const row of toPublish) {
+      if(!isAssignableDepartment(departments,entities,row.data.entity,row.data.department))continue;
       let squadId = row.data.squadId.trim().toUpperCase();
       if (!squadId && autoAssignIds) {
         squadId = generateNextSquadId(workingEmployeeList);
@@ -2580,6 +2582,7 @@ export function DashboardShell({
       festivals,
       reminders,
       entities,
+      departments,
       workspaceLogs,
       internalNotes,
       ktItems,
@@ -2597,32 +2600,10 @@ export function DashboardShell({
       managedAssets,
       reimbursements,
       employeeRequests,
+      trashedEmployees, readNotifIds,
+      ...readExtraFields(),
     },
   });
-
-  const scopedBaseline=useRef<Record<string,unknown>|null>(null);
-  if(scoped&&!scopedBaseline.current)scopedBaseline.current=structuredClone(buildWorkspaceSnapshot().data);
-  useEffect(()=>{
-    if(activeViewId!=='squad-drafts'||(!hasPermission(permissions,'squad.invite')&&!hasPermission(permissions,'squad.publishDrafts')))return;
-    let live=true;let busy=false;
-    const refresh=async()=>{if(busy)return;busy=true;try{const r=await holaRequest<InviteList>('invites');if(!live)return;
-      setInvites(prev=>{const remote=new Map(r.invites.map(i=>[i.token,i]));return [...r.invites.map(i=>{const local=prev.find(x=>x.token===i.token);return i.status==='Drafted'&&local?.employeeId?{...i,employeeId:local.employeeId}:i;}),...prev.filter(i=>!remote.has(i.token)&&!i.expiresAt)];});
-      setEmployees(prev=>{const ids=new Set(prev.map(e=>e.id));const added=r.employees.filter(e=>!ids.has(e.id)).map(e=>({...blankEmployee(),...e}));if(scopedBaseline.current){const baseline=(scopedBaseline.current.employees||[]) as Employee[];scopedBaseline.current.employees=[...added,...baseline];scopedBaseline.current.invites=[...r.invites,...((scopedBaseline.current.invites||[]) as InviteRecord[]).filter(i=>!i.expiresAt)];}return added.length?[...added,...prev]:prev;});
-    }catch{}finally{busy=false;}};
-    void refresh();const timer=window.setInterval(refresh,15000);window.addEventListener('focus',refresh);return()=>{live=false;clearInterval(timer);window.removeEventListener('focus',refresh);};
-  },[activeViewId,permissions]);
-  const [scopeSaving,setScopeSaving]=useState(false);
-  const [scopeMessage,setScopeMessage]=useState('');
-  const saveScoped=async()=>{
-    if(!scoped||!permissions||!scopedBaseline.current||scopeSaving)return;
-    setScopeSaving(true);setScopeMessage('');
-    try{
-      const patch=createScopedPatch(scopedBaseline.current,buildWorkspaceSnapshot().data,permissions);
-      if(!Object.keys(patch.modules).length&&!patch.employees.length&&!patch.deletedDraftIds.length){setScopeMessage('No changes to save.');return;}
-      await scoped.save(patch);
-    }catch(err){setScopeMessage(err instanceof Error?err.message:'Save failed.');}
-    finally{setScopeSaving(false);}
-  };
 
   const applyWorkspaceSnapshot = (
     snapshot: WorkspaceSnapshotPayload
@@ -2641,6 +2622,7 @@ export function DashboardShell({
     if (Array.isArray(d.festivals)) setFestivals(d.festivals as Festival[]);
     if (Array.isArray(d.reminders)) setReminders(d.reminders as AdminReminder[]);
     if (Array.isArray(d.entities)) setEntities(d.entities as EntityRecord[]);
+    setDepartments(resolveDepartments(d.departments,Array.isArray(d.employees)?d.employees as Employee[]:employees));
     if (Array.isArray(d.workspaceLogs)) setWorkspaceLogs(d.workspaceLogs as WorkspaceLogEntry[]);
     if (Array.isArray(d.internalNotes)) setInternalNotes(d.internalNotes as InternalHrNote[]);
     if (Array.isArray(d.ktItems)) setKtItems(d.ktItems as HrKtItem[]);
@@ -2689,242 +2671,24 @@ export function DashboardShell({
       setEmployeeRequests(d.employeeRequests as EmployeeRequestRecord[]);
     }
 
-    setSelectedEmployeeId(null);
+    if(Array.isArray(d.trashedEmployees))setTrashedEmployees(d.trashedEmployees as TrashedEmployeeEntry[]);
+    if(Array.isArray(d.readNotifIds))setReadNotifIds(d.readNotifIds as string[]);
+    refreshWorkspaceExtras(Object.fromEntries(Object.entries(EXTRA_KEYS).map(([field,key])=>[key,d[field]??[]])));
+    setSelectedEmployeeId(id=>id&&Array.isArray(d.employees)&&!d.employees.some((e:Employee)=>e.id===id)?null:id);
     return {
       restoredSummary: `${empCount} employees, ${contactCount} contacts, ${runCount} payroll runs`,
     };
   };
 
-  const handleClearAllWorkspaceData = (options: {
-    mode: 'records-only' | 'complete';
-    resetAiConfigs?: boolean;
-    clearLogs?: boolean;
-    suppressAutoSync?: boolean;
-  }) => {
-    if (options.suppressAutoSync !== false) {
-      suppressNextAutoSyncRef.current = true;
-    }
-
-    setEmployees([]);
-    setInvites([]);
-    setPayrollRuns([]);
-    setSharedPayrollDrafts({});
-    setSalarySheetSeed({});
-    setStagedImports([]);
-    setContacts([]);
-    setManagedAssets([]);
-    setReimbursements([]);
-    setEmployeeRequests([]);
-    setCustomFieldValues({});
-    setReminders([]);
-    setReadNotifIds([]);
-    setInternalNotes([]);
-    setGeneratedPosters([]);
-    setSelectedEmployeeId(null);
-    setSelectedCompanyFilter('ALL');
-
-    if (options.mode === 'complete') {
-      setEntities([]);
-      setFestivals([]);
-      setKtItems([]);
-      setCustomFields([]);
-      setLetterTemplates([]);
-      setPosterTemplates([]);
-      setPayslipTemplate(DEFAULT_PAYSLIP_TEMPLATE);
-      setSettings({
-        assetTypes: [],
-        entryChecklistTemplate: [],
-        exitChecklistTemplate: [],
-      });
-      setWorkspaceDefaults(DEFAULT_WORKSPACE_DEFAULTS);
-    }
-
-    if (options.resetAiConfigs) {
-      saveAiLlmConfigs(createDefaultAiLlms());
-      window.dispatchEvent(new CustomEvent('shreyas-ai-llms-updated'));
-    }
-
-    if (options.clearLogs) {
-      setWorkspaceLogs([]);
-    } else {
-      setWorkspaceLogs([
-        {
-          id: makeLogId(),
-          timestamp: new Date().toISOString(),
-          actor: displayName || username,
-          section: 'Database',
-          action:
-            options.mode === 'complete'
-              ? 'Complete Data Deleted'
-              : 'Operational Data Cleared',
-          details:
-            options.mode === 'complete'
-              ? 'Deleted all workspace data including entities, templates, checklists, custom fields, employees, assets, payroll, contacts, notes, and festivals.'
-              : 'Cleared operational records (employees, assets, contacts, payroll, invites, reminders, notes, posters) while preserving entities, templates, checklists, custom fields, and admins.',
-        },
-      ]);
-    }
-  };
-
-  useEffect(() => {
-    if (!hasMountedAutoSyncRef.current) {
-      hasMountedAutoSyncRef.current = true;
-      return;
-    }
-    if (suppressNextAutoSyncRef.current) {
-      suppressNextAutoSyncRef.current = false;
-      return;
-    }
-    if (!dbSyncPrefs.autoSync || dbSyncPrefs.preferredMode === 'browser-only' || dbSyncPrefs.preferredMode === 'mysql') {
-      return;
-    }
-    const mode = dbSyncPrefs.preferredMode;
-    const timer = window.setTimeout(() => {
-      const snapshot = buildWorkspaceSnapshot();
-      pushWorkspaceToDatabase({
-        provider: mode,
-        workspaceKey: dbSyncPrefs.workspaceKey,
-        tableName: dbSyncPrefs.tableName,
-        snapshot,
-      })
-        .then((res) => {
-          setDbSyncPrefs((prev) => {
-            const next = { ...prev, lastSyncedAt: res.updatedAt };
-            saveDatabaseSyncPrefs(next);
-            return next;
-          });
-        })
-        .catch(() => {
-          // Silent background sync fallback; browser storage still holds latest changes.
-        });
-    }, 2500);
-
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    dbSyncPrefs.autoSync,
-    dbSyncPrefs.preferredMode,
-    dbSyncPrefs.workspaceKey,
-    dbSyncPrefs.tableName,
-    employees,
-    invites,
-    settings,
-    festivals,
-    reminders,
-    entities,
-    internalNotes,
-    ktItems,
-    workspaceDefaults,
-    payslipTemplate,
-    payrollRuns,
-    sharedPayrollDrafts,
-    letterTemplates,
-    posterTemplates,
-    generatedPosters,
-    contacts,
-    stagedImports,
-    customFields,
-    customFieldValues,
-    managedAssets,
-  ]);
-
-  const handleFillDummyData = (): string => {
-    suppressNextAutoSyncRef.current = true;
-    const bundle = generateDummyWorkspaceBundle({
-      existingEmployees: employees,
-      existingAssets: managedAssets,
-      existingContacts: contacts,
-      existingEntities: entities,
-      existingPayrollRuns: payrollRuns,
-      existingInvites: invites,
-      existingReminders: reminders,
-      existingNotes: internalNotes,
-      existingKtItems: ktItems,
-      existingFestivals: festivals,
-      existingLetters: letterTemplates,
-      existingPosterTemplates: posterTemplates,
-      existingCustomFields: customFields,
-      actorName: displayName || username,
-    });
-
-    setEmployees(bundle.employees);
-    setManagedAssets(bundle.assets);
-    setContacts(bundle.contacts);
-    setEntities(bundle.entities);
-    setPayrollRuns(bundle.payrollRuns);
-    setInvites(bundle.invites);
-    setReminders(bundle.reminders);
-    setInternalNotes(bundle.notes);
-    setKtItems(bundle.ktItems);
-    setFestivals(bundle.festivals);
-    setLetterTemplates(bundle.letterTemplates);
-    setPosterTemplates(bundle.posterTemplates);
-    setCustomFields(bundle.customFields);
-    if (reimbursements.length === 0) {
-      setReimbursements(createSampleReimbursements(bundle.employees));
-    }
-    if (employeeRequests.length === 0) {
-      setEmployeeRequests(createSampleEmployeeRequests(bundle.employees));
-    }
-
-    if (
-      settings.assetTypes.length === 0 &&
-      settings.entryChecklistTemplate.length === 0 &&
-      settings.exitChecklistTemplate.length === 0
-    ) {
-      setSettings(DEFAULT_APP_SETTINGS);
-    }
-
-    const summary = `Added ${bundle.addedCounts.employees} employees, ${bundle.addedCounts.assets} assets, ${bundle.addedCounts.contacts} contacts, ${bundle.addedCounts.payrollRuns} payroll runs, ${bundle.addedCounts.invites} invites, ${bundle.addedCounts.reminders} reminders, and ${bundle.addedCounts.notes} HR notes.`;
-    appendWorkspaceLog('Database', 'Dummy Data Filled (50+)', summary);
-    return summary;
-  };
-
-  const handleResetDemoData = () => {
-    suppressNextAutoSyncRef.current = true;
-    const fresh = createSeedEmployees();
-    setEmployees(fresh);
-    setInvites([]);
-    setPayrollRuns([]);
-    setSharedPayrollDrafts({});
-    setSalarySheetSeed({});
-    setStagedImports([]);
-    setSettings(DEFAULT_APP_SETTINGS);
-    setFestivals(createDefaultFestivals());
-    setReminders(createDefaultReminders());
-    setReadNotifIds([]);
-    setEntities(createDefaultEntities());
-    setInternalNotes(createDefaultInternalNotes());
-    setKtItems(createDefaultHrKtItems());
-    setWorkspaceDefaults(DEFAULT_WORKSPACE_DEFAULTS);
-    setPayslipTemplate(DEFAULT_PAYSLIP_TEMPLATE);
-    setLetterTemplates(createDefaultLetterTemplates());
-    setPosterTemplates(createDefaultPosterTemplates());
-    setGeneratedPosters([]);
-    setContacts(createDefaultContacts());
-    setCustomFields(createDefaultCustomFields());
-    setCustomFieldValues({});
-    setManagedAssets(createDefaultManagedAssets(fresh));
-    setReimbursements(createSampleReimbursements(fresh));
-    setEmployeeRequests(createSampleEmployeeRequests(fresh));
-    setSelectedCompanyFilter('ALL');
-    setSelectedEmployeeId(null);
-    setWorkspaceLogs([
-      {
-        id: makeLogId(),
-        timestamp: new Date().toISOString(),
-        actor: displayName || username,
-        section: 'Database',
-        action: 'Demo / Seed Data Restored',
-        details: `Restored ${fresh.length} seeded squad members, default entities, assets, contacts, letters, posters, custom fields, checklists, and AI model configs.`,
-      },
-      ...createDefaultWorkspaceLogs(),
-    ]);
-    saveAiLlmConfigs(createDefaultAiLlms());
-    window.dispatchEvent(new CustomEvent('shreyas-ai-llms-updated'));
-  };
+  const current=buildWorkspaceSnapshot();
+  // Scoped roles may use AI but only the configuration-owning role can write model settings.
+  if(permissions!==null&&!permissions.includes('settings.checklists'))current.data.aiConfigs=hosted.data.aiConfigs;
+  const sync=useHostedSync(hosted,current.data,data=>applyWorkspaceSnapshot({...current,data}),permissions);
+  const safeSignOut=async()=>{if(await sync.flush()||window.confirm('Some changes are not saved to MySQL. Cancel to keep this tab open and retry, or sign out and discard them.'))onSignOut();};
+  const downloadPending=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(buildWorkspaceSnapshot(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='HRMS-pending-workspace.json';a.click();URL.revokeObjectURL(url);};
 
   return (
+    <DepartmentsProvider departments={departments} entities={entities}>
     <CustomFieldsProvider
       fields={customFields}
       values={customFieldValues}
@@ -3078,7 +2842,7 @@ export function DashboardShell({
                       </div>
                     </div>
                     <div className="space-y-1 pt-2.5">
-                      {!scoped && (!allowedViewIds || allowedViewIds.has('settings')) && (
+                      {permissions===null && (!allowedViewIds || allowedViewIds.has('settings')) && (
                         <button
                           type="button"
                           role="menuitem"
@@ -3099,7 +2863,7 @@ export function DashboardShell({
                         role="menuitem"
                         onClick={() => {
                           setAccountMenuOpen(false);
-                          onSignOut();
+                          void safeSignOut();
                         }}
                         className="flex h-10 w-full items-center gap-2.5 rounded-full px-3.5 text-[14px] font-medium text-[#1f1f1f] hover:bg-[#f0f4f9]"
                       >
@@ -3114,7 +2878,14 @@ export function DashboardShell({
           </div>
         </header>
 
-        {scoped&&<div className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b bg-[#e8f0fe] px-4 py-2 text-sm print:hidden"><span className="font-medium">Role-scoped workspace · Changes are saved only when you click Save</span><button type="button" disabled={scopeSaving} onClick={()=>void saveScoped()} className="rounded-full bg-[#0b57d0] px-4 py-2 text-white disabled:opacity-50">{scopeSaving?'Saving…':'Save changes'}</button><button type="button" disabled={scopeSaving} onClick={()=>{if(window.confirm('Refresh from MySQL? Unsaved changes will be lost.'))void scoped.reload();}} className="rounded-full border bg-white px-3 py-2">Refresh workspace</button>{scopeMessage&&<span role="status" className="text-[#b3261e]">{scopeMessage}</span>}</div>}
+        <div className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b bg-[#f5f8fd] px-4 py-2 text-sm print:hidden">
+          <span role="status" className={sync.status==='synced'?'text-[#137333] font-medium':'font-medium text-[#8a5300]'}>{sync.status==='synced'?'MySQL · Up to date':sync.status==='saving'?'MySQL · Saving…':sync.status==='pending'?'MySQL · Changes pending':sync.status==='conflict'?'MySQL · Edit conflict':'MySQL · Unable to sync'}</span>
+          {sync.lastSaved&&<span className="text-xs text-[#5f6368]">Last saved {new Date(sync.lastSaved).toLocaleTimeString()}</span>}
+          {sync.message&&<span role="alert" className="text-[#b3261e]">{sync.message}</span>}
+          {sync.status==='offline'&&<button onClick={sync.retry} className="rounded-full border bg-white px-3 py-1">Retry now</button>}
+          {(sync.status==='offline'||sync.status==='conflict')&&<button onClick={downloadPending} className="rounded-full border bg-white px-3 py-1">Export pending changes</button>}
+          {sync.status==='conflict'&&<button onClick={()=>{if(confirm('Load the latest MySQL records and discard unsaved edits in this tab? Export your pending changes first.'))void sync.discardPending();}} className="rounded-full border bg-white px-3 py-1">Load latest version</button>}
+        </div>
         <div className="flex min-h-[calc(100vh-4rem)] w-full flex-1">
           <div className="print:hidden">
             <Sidebar
@@ -3207,6 +2978,7 @@ export function DashboardShell({
                     transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                   >
                     <GalaxyView
+                      departmentEntity={activeCompany}
                       entityNames={scopedEntities.map(e=>e.name)}
                       username={username}
                       displayName={displayName}
@@ -3280,6 +3052,7 @@ export function DashboardShell({
                   >
                     <SquadDirectory
                       entityNames={scopedEntities.map(e=>e.name)}
+                      departmentEntity={activeCompany}
                       mode={
                         activeViewId === 'squad-active'
                           ? 'active'
@@ -3294,7 +3067,7 @@ export function DashboardShell({
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
                       onOpenInviteModal={() => {if(hasPermission(permissions,'squad.invite'))setInviteModalOpen(true);}}
                       onStatusChange={payload=>{if(hasPermission(permissions,'squad.exitInitiate'))handleStatusChange(payload);else window.alert('Your role cannot change employment status.');}}
-                      onDeleteEmployee={scoped?undefined:handleDeleteEmployee}
+                      onDeleteEmployee={permissions!==null?undefined:handleDeleteEmployee}
                     />
                   </motion.div>
                 ) : activeViewId === 'squad-trash' ? (
@@ -3766,6 +3539,8 @@ export function DashboardShell({
                     transition={{ duration: 0.2 }}
                   >
                     <SettingsView
+                      departments={departments} onUpdateDepartments={handleUpdateDepartments}
+                      departmentEmployees={employees} departmentEntities={entities}
                       isOwner={roleName === 'Super Admin'}
                       initialTab={settingsInitialTab}
                       permissions={permissions}
@@ -3807,8 +3582,6 @@ export function DashboardShell({
                       onUpdateKt={handleUpdateKt}
                       onDeleteKt={handleDeleteKt}
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
-                      onFillDummyData={handleFillDummyData}
-                      onResetDemoData={handleResetDemoData}
                       dbSyncPrefs={dbSyncPrefs}
                       dbRecordCounts={{
                         employees: employees.length,
@@ -3830,7 +3603,6 @@ export function DashboardShell({
                       onUpdateDbSyncPrefs={handleUpdateDbSyncPrefs}
                       onBuildSnapshot={buildWorkspaceSnapshot}
                       onApplySnapshot={applyWorkspaceSnapshot}
-                      onClearAllWorkspaceData={handleClearAllWorkspaceData}
                     />
                   </motion.div>
                 ) : (
@@ -3908,5 +3680,6 @@ export function DashboardShell({
           )}
       </motion.div>
     </CustomFieldsProvider>
+    </DepartmentsProvider>
   );
 }

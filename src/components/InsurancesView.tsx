@@ -38,7 +38,6 @@ import {
 import { isSafeImageOrDocUrl } from '../utils/settingsDefaults';
 import { CustomizeFieldsButton } from './CustomFieldsSection';
 
-const SAMPLE_GMC_CARD_PATH = '/assets/aistudio/sample-gmc-card.pdf';
 
 interface InsurancesViewProps {
   employees: Employee[];
@@ -97,7 +96,6 @@ export function InsurancesView({
   const [queue, setQueue] = useState<MappingDraftItem[]>([]);
   const [activeQueueId, setActiveQueueId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [loadingSample, setLoadingSample] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [viewCardEmployee, setViewCardEmployee] = useState<Employee | null>(null);
@@ -303,21 +301,6 @@ export function InsurancesView({
       setQueue((prev) => [...prev, ...newItems]);
       setActiveQueueId(newItems[0].id);
       setMapModalOpen(true);
-    }
-  };
-
-  const handleLoadSampleCard = async () => {
-    setLoadingSample(true);
-    try {
-      const res = await fetch(SAMPLE_GMC_CARD_PATH);
-      if (!res.ok) throw new Error('Could not load sample PDF.');
-      const blob = await res.blob();
-      const file = new File([blob], 'sample-gmc-card.pdf', { type: 'application/pdf' });
-      await processFiles([file]);
-    } catch {
-      showToast('Could not load the sample GMC card PDF.');
-    } finally {
-      setLoadingSample(false);
     }
   };
 
@@ -980,15 +963,7 @@ export function InsurancesView({
                           <Upload className="h-4 w-4" aria-hidden="true" />
                           <span>Choose Card Files</span>
                         </button>
-                        <button
-                          type="button"
-                          disabled={loadingSample}
-                          onClick={() => void handleLoadSampleCard()}
-                          className="inline-flex h-10 items-center gap-2 rounded-full border border-[#d6dce4] bg-white px-4 text-[13px] font-medium text-[#444746] hover:bg-[#f0f4f9] disabled:opacity-50"
-                        >
-                          <Sparkles className="h-3.5 w-3.5 text-[#0b57d0]" aria-hidden="true" />
-                          <span>{loadingSample ? 'Loading…' : 'Try Sample GMC Card'}</span>
-                        </button>
+
                       </div>
                     </div>
                   </div>

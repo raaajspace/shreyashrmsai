@@ -19,7 +19,7 @@ type Counter = { count: number; until: number };
 const hashPassword = (pass: string, salt: Buffer) => new Promise<Buffer>((resolve, reject) =>
   scrypt(pass, salt, 64, (err, result) => err ? reject(err) : resolve(result)));
 
-export function installAdminAuth(app: Express, production: boolean, store: AdminStore | null = null) {
+export function installAdminAuth(app: Express, production: boolean, store: AdminStore | null = null, employeeEnabled = false) {
   const username = (process.env.SUPER_ADMIN_USERNAME || process.env.HRMS_ADMIN_USERNAME || '').trim().toLowerCase();
   const password = process.env.SUPER_ADMIN_PASSWORD || process.env.HRMS_ADMIN_PASSWORD || '';
   const displayName = (process.env.SUPER_ADMIN_DISPLAY_NAME || process.env.HRMS_ADMIN_DISPLAY_NAME || username).trim().slice(0, 100);
@@ -118,7 +118,7 @@ export function installAdminAuth(app: Express, production: boolean, store: Admin
   app.get('/api/health', (_req, res) => res.status(configured ? 200 : 503).json({ ok: configured }));
   app.get('/api/auth/status', (_req, res) => res.json({
     authConfigured: configured, productionMode: production, minPasswordLength: 4, passcodeLength: 4,
-    registrationEnabled: false, employeeLoginEnabled: false, limitedAdminLoginEnabled: configured && Boolean(store),
+    registrationEnabled: false, employeeLoginEnabled: configured && employeeEnabled, limitedAdminLoginEnabled: configured && Boolean(store),
     fullAdminLoginEnabled: false,
   }));
   app.post('/api/auth/setup', (_req, res) => res.status(403).json({ error: 'Public Super Admin registration is disabled. Configure the administrator in server environment variables.' }));

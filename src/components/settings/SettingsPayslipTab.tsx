@@ -1,28 +1,17 @@
 import { RotateCcw, Check } from 'lucide-react';
-import type { EntityRecord, PayslipTemplateConfig } from '../../types/employee';
+import type { Employee, EntityRecord, PayslipTemplateConfig } from '../../types/employee';
 import {
   DEFAULT_PAYSLIP_TEMPLATE,
   PAYSLIP_THEME_STYLES,
-  SAMPLE_PAYSLIP_RECORD,
 } from '../../utils/payslipUtils';
 import { PayslipDocument } from '../PayslipDocument';
 
 interface SettingsPayslipTabProps {
   template: PayslipTemplateConfig;
   entities: EntityRecord[];
+  employees: Employee[];
   onChange: (next: PayslipTemplateConfig) => void;
 }
-
-const SAMPLE_EMPLOYEE = {
-  firstName: 'Rajendhar',
-  lastName: 'Anga',
-  squadId: 'WMSG0001',
-  entity: 'Wassap Media' as const,
-  designation: 'Business Head',
-  department: 'HR & Operations' as const,
-  accountNumber: '50100482910421',
-  panNumber: 'ABCDE1234F',
-};
 
 const TOGGLE_ITEMS: Array<{
   key: keyof Pick<
@@ -53,11 +42,12 @@ const TOGGLE_ITEMS: Array<{
 
 export function SettingsPayslipTab({
   template,
-  entities,
+  entities,employees,
   onChange,
 }: SettingsPayslipTabProps) {
-  const sampleEntity =
-    entities.find((e) => e.name.toLowerCase().includes('wassap')) || entities[0] || null;
+  const previewEmployee=employees.find(e=>Array.isArray(e.payslips)&&e.payslips.some(p=>p.status!=='Reversed'));
+  const previewPayslip=previewEmployee?.payslips.find(p=>p.status!=='Reversed');
+  const previewEntity=entities.find(e=>e.name===previewEmployee?.entity)||null;
 
   const update = <K extends keyof PayslipTemplateConfig>(
     key: K,
@@ -275,18 +265,13 @@ export function SettingsPayslipTab({
           <div className="rounded-[20px] border border-[#e5e8ec] bg-[#f4f6fa] p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
               <p className="text-[12.5px] font-medium text-[#444746]">
-                Live Preview · Sample Payslip (Wassap Media)
+                Live Preview
               </p>
               <span className="text-[11.5px] text-[#5f6368]">
                 Updates as you edit
               </span>
             </div>
-            <PayslipDocument
-              payslip={SAMPLE_PAYSLIP_RECORD}
-              employee={SAMPLE_EMPLOYEE}
-              entity={sampleEntity}
-              template={template}
-            />
+            {previewEmployee&&previewPayslip?<PayslipDocument payslip={previewPayslip} employee={previewEmployee} entity={previewEntity} template={template}/>:<p className="rounded-xl bg-white p-6 text-center text-sm text-[#5f6368]">Generate a payslip to preview your configured format. No example employee or payroll figures are loaded.</p>}
           </div>
         </div>
       </div>

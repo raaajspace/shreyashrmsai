@@ -1,3 +1,4 @@
+import {useDepartmentSelection} from './DepartmentsContext';
 import { useState } from 'react';
 import {
   Check,
@@ -19,7 +20,7 @@ import type {
   MaritalStatus,
 } from '../types/employee';
 import {
-  DEPARTMENTS,
+
   buildMailtoHref,
   buildWhatsAppHref,
 
@@ -55,6 +56,7 @@ export function InviteSquadModal({
   onCreateDraft,
   onPreviewHola,
 }: InviteSquadModalProps) {
+  const departmentSelection=useDepartmentSelection();
   const [step, setStep] = useState<'details' | 'options' | 'ai-upload'>('details');
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState('');
@@ -168,7 +170,7 @@ export function InviteSquadModal({
       }
 
       const ex = payload.extracted || {};
-      const matchedDept = DEPARTMENTS.find(
+      const matchedDept = departmentSelection.options(chosenEntity).find(
         (d) => d.toLowerCase() === (ex.department || '').toLowerCase()
       ) as DepartmentName | undefined;
 
