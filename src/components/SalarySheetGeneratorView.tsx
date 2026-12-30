@@ -1,5 +1,5 @@
 import { workspaceStorage } from '../utils/workspaceStorage';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect,useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Building2,
@@ -217,6 +217,7 @@ export function SalarySheetGeneratorView({
     loadSavedSalarySheets()
   );
   const [savedPanelOpen, setSavedPanelOpen] = useState(false);
+  useEffect(()=>{const refresh=()=>setSavedSheets(loadSavedSalarySheets());window.addEventListener('workspace-extras-refreshed',refresh);return()=>window.removeEventListener('workspace-extras-refreshed',refresh);},[]);
 
   const [uploadMsg, setUploadMsg] = useState('');
   const [uploadErr, setUploadErr] = useState('');

@@ -6,14 +6,16 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
 import {PublicHola} from './components/PublicHola';
 import { ScopedDashboard } from './components/ScopedDashboard';
-import { DashboardShell } from './components/DashboardShell';
 import { LoginScreen } from './components/LoginScreen';
 import { getAdminSession, signOutAdmin, type ActiveSession } from './utils/authApi';
+
+import {EmployeePortal} from './components/EmployeePortal';
+import {getEmployeeSession,signOutEmployee,type EmployeeSession} from './utils/employeePortalApi';
 
 export type { ActiveSession } from './utils/authApi';
 
 export default function App() {
-  const [session, setSession] = useState<ActiveSession | null>(null);
+  const [session, setSession] = useState<ActiveSession | EmployeeSession | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
 
   useEffect(() => {
@@ -23,7 +25,7 @@ export default function App() {
       window.sessionStorage.removeItem('shreyas_hrms_session_v2');
       window.sessionStorage.removeItem('shreyas_hrms_user');
     } catch { /* storage unavailable */ }
-    getAdminSession(controller.signal)
+    (window.location.pathname==='/employee'?getEmployeeSession(controller.signal):getAdminSession(controller.signal).then<ActiveSession|EmployeeSession|null>(s=>s||getEmployeeSession(controller.signal)))
       .then(value => { if (!controller.signal.aborted) setSession(value); })
       .catch(() => { if (!controller.signal.aborted) setSession(null); })
       .finally(() => { if (!controller.signal.aborted) setCheckingSession(false); });
@@ -34,9 +36,9 @@ export default function App() {
     if (!session) return;
     const controller = new AbortController();
     const check = () => {
-      getAdminSession(controller.signal)
+      (session.kind==='employee'?getEmployeeSession(controller.signal):getAdminSession(controller.signal))
         .then(value => { if (!controller.signal.aborted && !value) setSession(null); })
-        .catch(() => { if (!controller.signal.aborted) setSession(null); });
+        .catch(() => { /* transient connection error: retain current session */ });
     };
     const interval = window.setInterval(check, 60_000);
     window.addEventListener('focus', check);
@@ -49,7 +51,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
-      await signOutAdmin();
+      if(session?.kind==='employee')await signOutEmployee();else await signOutAdmin();
       setSession(null);
     } catch (err) {
       window.alert(err instanceof Error ? err.message : 'Sign-out failed. Try again.');
@@ -64,18 +66,9 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AnimatePresence mode="wait">
-        {session ? (session.permissions !== null ? (
-          <ScopedDashboard key={"scoped-"+session.username} session={session} onSignOut={handleSignOut}/>
+        {session ? (
+          session.kind==='employee'?<EmployeePortal key={session.employeeId} employeeId={session.employeeId} onSignOut={handleSignOut}/>:<ScopedDashboard key={"hosted-"+session.username} session={session} onSignOut={handleSignOut}/>
         ) : (
-          <DashboardShell
-            key="dashboard"
-            username={session.username}
-            displayName={session.displayName}
-            roleName={session.roleName}
-            permissions={session.permissions}
-            onSignOut={handleSignOut}
-          />
-        )) : (
           <LoginScreen key="login" onSuccess={setSession} />
         )}
       </AnimatePresence>

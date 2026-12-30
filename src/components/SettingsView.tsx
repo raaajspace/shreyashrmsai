@@ -106,8 +106,6 @@ interface SettingsViewProps {
   onUpdateKt: (id: string, patch: Omit<HrKtItem, 'id' | 'updatedBy' | 'updatedAt'>) => void;
   onDeleteKt: (id: string) => void;
   onOpenProfile: (employeeId: string) => void;
-  onFillDummyData: () => string;
-  onResetDemoData: () => void;
   dbSyncPrefs: DatabaseSyncPreferences;
   dbRecordCounts: {
     employees: number;
@@ -129,12 +127,7 @@ interface SettingsViewProps {
   onUpdateDbSyncPrefs: (next: DatabaseSyncPreferences) => void;
   onBuildSnapshot: () => WorkspaceSnapshotPayload;
   onApplySnapshot: (snapshot: WorkspaceSnapshotPayload) => { restoredSummary: string };
-  onClearAllWorkspaceData: (options: {
-    mode: 'records-only' | 'complete';
-    resetAiConfigs?: boolean;
-    clearLogs?: boolean;
-    suppressAutoSync?: boolean;
-  }) => void;
+
 }
 
 type SettingsGroupName = 'Organization & Fields' | 'Data, Payroll & AI' | 'Governance & HR Desk';
@@ -286,14 +279,11 @@ export function SettingsView({
   onUpdateKt,
   onDeleteKt,
   onOpenProfile,
-  onFillDummyData,
-  onResetDemoData,
   dbSyncPrefs,
   dbRecordCounts,
   onUpdateDbSyncPrefs,
   onBuildSnapshot,
   onApplySnapshot,
-  onClearAllWorkspaceData,
 }: SettingsViewProps) {
   const allowedTabs = ALL_TABS.filter(
     (tab) =>
@@ -452,7 +442,7 @@ export function SettingsView({
             />
           )}
 
-          {effectiveTab==='departments'&&<SettingsDepartmentsTab departments={departments} entities={departmentEntities} employees={departmentEmployees} onChange={onUpdateDepartments} saveHint={isOwner?'Changes are saved in this workspace. Push to the database in Settings → Database to synchronize them across devices.':'Use Save Changes at the top of the dashboard to commit these updates to MySQL.'}/>}
+          {effectiveTab==='departments'&&<SettingsDepartmentsTab departments={departments} entities={departmentEntities} employees={departmentEmployees} onChange={onUpdateDepartments} saveHint='Department changes save automatically to MySQL and synchronize across devices.'/>}
 
           {effectiveTab === 'custom-fields' && <SettingsCustomFieldsTab />}
 
@@ -460,12 +450,7 @@ export function SettingsView({
             <SettingsDatabaseTab
               prefs={dbSyncPrefs}
               counts={dbRecordCounts}
-              onUpdatePrefs={onUpdateDbSyncPrefs}
               onBuildSnapshot={onBuildSnapshot}
-              onApplySnapshot={onApplySnapshot}
-              onFillDummyData={onFillDummyData}
-              onResetDemoData={onResetDemoData}
-              onClearAllWorkspaceData={onClearAllWorkspaceData}
             />
           )}
 
@@ -486,6 +471,7 @@ export function SettingsView({
 
           {effectiveTab === 'payslip' && (
             <SettingsPayslipTab
+              employees={employees}
               template={payslipTemplate}
               entities={entities}
               onChange={onUpdatePayslipTemplate}
@@ -530,8 +516,6 @@ export function SettingsView({
               defaults={defaults}
               onUpdateSettings={onUpdateSettings}
               onUpdateDefaults={onUpdateDefaults}
-              onFillDummyData={onFillDummyData}
-              onResetDemoData={onResetDemoData}
               onOpenDatabaseTab={
                 allowedTabs.some((t) => t.id === 'database')
                   ? () => setActiveTab('database')

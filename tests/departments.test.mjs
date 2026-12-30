@@ -15,7 +15,7 @@ const staged=[{id:'staged',status:'pending',data:{department:'Sales'}}];
 
 test('migration retains existing teams and an intentionally empty configuration',()=>{
  const migrated=resolveDepartments(undefined,[employee,{id:'old',department:'Custom Team'}]);
- assert.equal(migrated.length,9);
+ assert.equal(migrated.length,2);
  assert.ok(migrated.some(d=>d.name==='Custom Team'));
  assert.deepEqual(resolveDepartments([], [employee]),[]);
 });

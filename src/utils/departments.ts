@@ -1,5 +1,3 @@
-import {DEPARTMENTS} from './hrms.ts';
-
 export const DEPARTMENTS_STORAGE_KEY='shreyas_hrms_departments_v1';
 export type DepartmentRecord={id:string;name:string;entityId:string|null;headEmployeeId:string|null;active:boolean};
 type Entity={id:string;name:string};
@@ -13,7 +11,7 @@ const isRecord=(v:unknown):v is DepartmentRecord=>!!v&&typeof v==='object'&&!Arr
 export function resolveDepartments(raw:unknown,employees:Member[]=[]):DepartmentRecord[]{
  if(Array.isArray(raw))return raw.filter(isRecord).map(({id,name,entityId,headEmployeeId,active})=>({id,name,entityId,headEmployeeId,active}));
  const names=new Map<string,string>();
- for(const value of [...DEPARTMENTS,...employees.map(e=>e.department||'')])if(cleanName(value)&&!names.has(key(value)))names.set(key(value),value);
+ for(const value of employees.map(e=>e.department||''))if(cleanName(value)&&!names.has(key(value)))names.set(key(value),value);
  return [...names.values()].map(name=>({id:'dept-legacy-'+encodeURIComponent(key(name)),name,entityId:null,headEmployeeId:null,active:true}));
 }
 export function appliesToEntity(d:DepartmentRecord,entities:Entity[],entity?:string){

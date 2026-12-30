@@ -1,3 +1,5 @@
+import { createEmployeeAccounts, EMPLOYEE_TABLE } from './server/employeeAccounts.ts';
+import { installEmployeePortal, installEmployeeProvisioning } from './server/employeePortal.ts';
 import express from 'express';
 import fs from 'fs/promises';
 import path from 'path';
@@ -231,13 +233,13 @@ async function startServer() {
   app.use('/api/auth/login', express.json({ limit: '8kb' }));
   const DATA_DIR = process.env.HRMS_DATA_DIR ? path.resolve(process.env.HRMS_DATA_DIR) : path.resolve(__dirname, '.data');
   const workspaceRaw = (process.env.DB_WORKSPACE_KEY || process.env.HRMS_WORKSPACE_KEY || '').trim() || 'shreyas-main';
-  const configuredProviderRaw = (process.env.DB_PROVIDER || '').trim().toLowerCase() || 'browser-only';
+  const configuredProviderRaw = (process.env.DB_PROVIDER || '').trim().toLowerCase() || (process.env.DATABASE_URL ? 'mysql' : 'browser-only');
   const tableRaw = ((['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) ? process.env.MYSQL_TABLE : process.env.SUPABASE_TABLE) || '').trim() || 'hrms_workspace_state';
   const validWorkspace = /^[a-zA-Z0-9_-]{1,64}$/.test(workspaceRaw);
   const validTable = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(tableRaw);
   const knownProvider = ['mysql', 'hostinger-mysql', 'supabase', 'custom_rest', 'custom-rest', 'local', 'local-server', 'browser-only', 'none'].includes(configuredProviderRaw);
   const scopeError = !validWorkspace || !validTable || !knownProvider ||
-    (['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) && tableRaw.toLowerCase() === ADMIN_TABLE);
+    (['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) && [ADMIN_TABLE, EMPLOYEE_TABLE].includes(tableRaw.toLowerCase()));
   // Invalid deployment settings disable all server-side storage operations,
   // rather than crashing the app or silently writing into a fallback database.
   const configuredWorkspace = validWorkspace ? workspaceRaw : 'shreyas-main';
@@ -250,10 +252,13 @@ async function startServer() {
   const mysqlStore = configuredProvider === 'mysql'
     ? createMysqlStore(process.env.DATABASE_URL, configuredTable, configuredWorkspace) : null;
   const adminStore = configuredProvider === 'mysql' ? createMysqlAdminStore(process.env.DATABASE_URL, configuredWorkspace) : null;
-  const auth = installAdminAuth(app, isProduction, adminStore);
+  const employeeAccounts = mysqlStore ? createEmployeeAccounts(process.env.DATABASE_URL, configuredWorkspace) : null;
+  const auth = installAdminAuth(app, isProduction, adminStore, Boolean(employeeAccounts));
+  installEmployeePortal(app,isProduction,mysqlStore,employeeAccounts);
   installPublicHola(app,mysqlStore);
   app.use('/api', auth.requireAdmin, auth.checkMutation, express.json({ limit: '15mb' }));
   installScopedWorkspace(app, mysqlStore, configuredWorkspace);
+  installEmployeeProvisioning(app,mysqlStore,employeeAccounts);
   installAdminHola(app,mysqlStore);
 
   app.post('/api/scan-resume', async (req, res) => {
@@ -1103,15 +1108,7 @@ async function startServer() {
 
       if (provider === 'mysql') {
         if (!mysqlStore) { res.status(503).json({ error: mysqlConfigMessage }); return; }
-        const expected = req.body?.expectedUpdatedAt;
-        if (expected !== null && (typeof expected !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(expected) || !Number.isFinite(Date.parse(expected)))) {
-          res.status(400).json({ error: 'Pull the current MySQL workspace before pushing changes.' }); return;
-        }
-        const savedAt = await mysqlStore.writeIfCurrent(serialized, expected);
-        if (!savedAt) {
-          res.status(409).json({ error: 'Another session has saved a different workspace version. Export your local backup, then pull the latest workspace before making changes.' }); return;
-        }
-        res.json({ ok: true, provider, updatedAt: savedAt, bytes });
+        res.status(405).json({error:'Manual MySQL snapshot replacement is disabled. Reload the current HRMS to use automatic version-checked saves.'});
         return;
       }
 
@@ -1214,8 +1211,7 @@ async function startServer() {
 
       if (provider === 'mysql') {
         if (!mysqlStore) { res.status(503).json({ error: mysqlConfigMessage }); return; }
-        await mysqlStore.remove();
-        res.json({ ok: true });
+        res.status(405).json({error:'Bulk MySQL workspace deletion is disabled.'});
         return;
       }
 

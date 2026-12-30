@@ -155,7 +155,7 @@ export function DraftsQueueView({
         )}
       </section>
 
-      {drafts.some(e=>e.sourceInviteToken)&&<p className="rounded-xl border bg-[#f8fafd] p-3 text-sm text-[#5f6368]">New online submissions are saved in MySQL. Pull or refresh the workspace before editing and saving if another administrator or candidate has updated it.</p>}
+      {drafts.some(e=>e.sourceInviteToken)&&<p className="rounded-xl border bg-[#f8fafd] p-3 text-sm text-[#5f6368]">Online submissions and publishing are automatically synchronized with MySQL.</p>}
       {/* Sent Invites Pending Submission */}
       {pendingInvites.length > 0 && (
         <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">

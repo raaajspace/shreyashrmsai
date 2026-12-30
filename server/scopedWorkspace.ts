@@ -2,11 +2,11 @@ import type { Express } from 'express';
 import { randomBytes } from 'node:crypto';
 import { applyScopedPatch, projectWorkspace, ScopeViolation } from '../src/utils/roleScope.ts';
 import { parsePermissions } from '../src/utils/rolePermissions.ts';
+import { applyOwnerPatch, stripLegacyCredentials, type WorkspaceData } from '../src/utils/workspaceMerge.ts';
+import { resolveDepartments, validateDepartmentUpdate, isAssignableDepartment } from '../src/utils/departments.ts';
 import type { createMysqlStore } from './mysqlStore.ts';
 
 export function installScopedWorkspace(app: Express, mysqlStore: ReturnType<typeof createMysqlStore>, configuredWorkspace: string){
-  // Restricted accounts can never access generic full-workspace backup APIs.
-  // Everything is denied by default except scoped workspace and authorized AI.
   app.use('/api', (req, res, next) => {
     const identity = res.locals.adminIdentity;
     if (identity.permissions === null) return next();
@@ -24,29 +24,72 @@ export function installScopedWorkspace(app: Express, mysqlStore: ReturnType<type
     if (req.method === 'POST' && Object.hasOwn(ai,req.path) && permissions.some(k=>ai[req.path].includes(k))) return next();
     res.status(403).json({error:'This API requires permissions not assigned to your role.'});
   });
-  app.get('/api/scoped/workspace', async (_req,res) => {
-    const p = parsePermissions(res.locals.adminIdentity.permissions);
-    if (!p || !mysqlStore) { res.status(403).json({error:'Scoped workspace is unavailable.'}); return; }
+  const visible=(data:WorkspaceData,identity:any)=>{
+    const clean=stripLegacyCredentials(data);
+    const result=identity.permissions===null?{...clean}:projectWorkspace(clean,identity.permissions);
+    delete result.notificationReads;
+    result.readNotifIds=Array.isArray(data.notificationReads?.[identity.username])?data.notificationReads[identity.username]:[];
+    return result;
+  };
+  app.get('/api/scoped/workspace', async (req,res) => {
+    const identity=res.locals.adminIdentity;
+    if(!mysqlStore){res.status(503).json({error:'Connect Hostinger MySQL to access the workspace. No browser-only records will be generated.'});return;}
     try {
-      const record = await mysqlStore.read();
-      if (!record) { res.status(409).json({error:'The Super Admin must push the initial workspace to MySQL first.'}); return; }
-      res.json({data:projectWorkspace(record.snapshot.data as Record<string, unknown>,p),workspaceKey:configuredWorkspace,updatedAt:record.updatedAt});
-    } catch { res.status(503).json({error:'Unable to load your assigned workspace.'}); }
+      // Cheap version check avoids downloading photos and payslips every poll.
+      if(typeof req.query.version==='string'&&await mysqlStore.test()===req.query.version){res.json({unchanged:true,updatedAt:req.query.version});return;}
+      const record=await mysqlStore.read();
+      res.json({data:visible((record?.snapshot.data||{}) as WorkspaceData,identity),workspaceKey:configuredWorkspace,updatedAt:record?.updatedAt??null});
+    } catch { res.status(503).json({error:'MySQL workspace unavailable. Changes have not been saved.'}); }
   });
   app.put('/api/scoped/workspace', async (req,res) => {
-    const p=parsePermissions(res.locals.adminIdentity.permissions);
-    if (!p || !mysqlStore) {res.status(403).json({error:'Scoped workspace is unavailable.'});return;}
+    const identity=res.locals.adminIdentity;
+    const p=identity.permissions===null?null:parsePermissions(identity.permissions);
+    if (identity.permissions!==null&&!p || !mysqlStore) {res.status(403).json({error:'Workspace is unavailable.'});return;}
     try {
-      const record=await mysqlStore.read();
-      if (!record || req.body?.expectedUpdatedAt!==record.updatedAt) {res.status(409).json({error:'Workspace changed. Refresh before editing again.'});return;}
-      const data=applyScopedPatch(record.snapshot.data as Record<string, unknown>,req.body?.patch,p);
-      const logs=Array.isArray(data.workspaceLogs)?data.workspaceLogs:[];
-      data.workspaceLogs=[{id:randomBytes(12).toString('hex'),timestamp:new Date().toISOString(),actor:res.locals.adminIdentity.displayName,section:'Scoped Workspace',action:'Saved authorized changes',details:'Changes applied through role-scoped API.'},...logs].slice(0,2000);
-      const stored=await mysqlStore.writeIfCurrent(JSON.stringify({...record.snapshot,data,exportedAt:new Date().toISOString()}),record.updatedAt);
-      if(!stored){res.status(409).json({error:'Workspace changed. Refresh before editing again.'});return;}
-      res.json({data:projectWorkspace(data,p),workspaceKey:configuredWorkspace,updatedAt:stored});
-    }catch(err){res.status(err instanceof ScopeViolation?403:500).json({error:err instanceof ScopeViolation?err.message:'Unable to save assigned workspace.'});}
+      const record=await mysqlStore.read(),version=record?.updatedAt??null;
+      if (req.body?.expectedUpdatedAt!==version) {res.status(409).json({error:'Workspace version changed. Retrying against latest records.'});return;}
+      const previous=stripLegacyCredentials((record?.snapshot.data||{}) as WorkspaceData);
+      let data:WorkspaceData;
+      const departments=resolveDepartments(previous.departments,Array.isArray(previous.employees)?previous.employees:[]);
+      if(p===null){
+        data=applyOwnerPatch({...previous,departments},req.body?.patch);
+        if(req.body.patch.replace?.departments!==undefined||req.body.patch.collections?.departments!==undefined)
+          validateDepartmentUpdate(departments,data.departments,Array.isArray(previous.employees)?previous.employees:[],Array.isArray(data.entities)?data.entities:[],Array.isArray(previous.stagedImports)?previous.stagedImports:[]);
+      }else{
+        const patch=structuredClone(req.body?.patch);
+        if(!patch||!patch.modules)throw new ScopeViolation('Invalid workspace change.');
+        delete patch.modules.readNotifIds;
+        data=applyScopedPatch({...previous,departments},patch,p);
+      }
+      const oldEmployees=Array.isArray(previous.employees)?previous.employees:[],employees=Array.isArray(data.employees)?data.employees:[];
+      const squadKey=(e:any)=>e?.status==='Active'&&e.squadId&&e.squadId!=='PENDING'?String(e.squadId).toLowerCase():null;
+      const inviteKey=(e:any)=>e?.sourceInviteToken||null;
+      // Existing historical duplicates remain intact, but a change may not introduce new duplicates.
+      for(const getKey of [squadKey,inviteKey]){
+        const counts=(rows:any[])=>{const m=new Map<string,number>();for(const e of rows){const k=getKey(e);if(k)m.set(k,(m.get(k)||0)+1);}return m;};
+        const before=counts(oldEmployees);
+        for(const [k,count] of counts(employees))if(count>1&&count>(before.get(k)||0))throw new ScopeViolation('Duplicate Squad ID or invitation. No changes were saved.');
+      }
+      for(const e of employees){
+        if(!e||typeof e!=='object')throw Error('Invalid employee.');
+        const old=oldEmployees.find((x:any)=>x.id===e.id);
+        if(e.status==='Active'&&(!old||old.status==='Draft'||old.entity!==e.entity||old.department!==e.department)&&!isAssignableDepartment(data.departments||[],data.entities||[],e.entity,e.department))throw new ScopeViolation('Choose an active configured department for this entity.');
+      }
+      const reads=p===null?req.body.patch.replace?.readNotifIds:req.body.patch.modules?.readNotifIds;
+      if(Object.hasOwn(previous,"readNotifIds"))data.readNotifIds=previous.readNotifIds;else delete data.readNotifIds;
+      if(reads!==undefined){
+        if(!Array.isArray(reads)||reads.length>10000||reads.some((r:unknown)=>typeof r!=='string'||r.length>500))throw Error('Invalid notification IDs.');
+        data.notificationReads={...(previous.notificationReads||{}),[identity.username]:reads};
+      }
+      if(p!==null){
+        const logs=Array.isArray(data.workspaceLogs)?data.workspaceLogs:[];
+        data.workspaceLogs=[{id:randomBytes(12).toString('hex'),timestamp:new Date().toISOString(),actor:identity.displayName,section:'Workspace',action:'Saved authorized changes',details:'Changes applied through the authorized workspace API.'},...logs];
+      }
+      data=stripLegacyCredentials(data);
+      const snapshot={...(record?.snapshot||{}),schemaVersion:1,workspaceKey:configuredWorkspace,data,exportedAt:new Date().toISOString()};
+      const updatedAt=await mysqlStore.writeIfCurrent(JSON.stringify(snapshot),version);
+      if(!updatedAt){res.status(409).json({error:'Workspace changed. Retrying against latest records.'});return;}
+      res.json({data:visible(data,identity),workspaceKey:configuredWorkspace,updatedAt});
+    }catch(err){res.status(err instanceof ScopeViolation?403:400).json({error:err instanceof ScopeViolation?err.message:'Workspace changes rejected. Check data and permissions; no changes were saved.'});}
   });
-
-
 }

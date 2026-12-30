@@ -548,14 +548,14 @@ export function buildActiveEmployeeFromImport(
     salaryAdvances: [],
     payslips: [],
     insurance: {
-      provider: row.insuranceProvider.trim() || 'Pending Assignment',
+      provider: row.insuranceProvider.trim(),
       policyNumber: row.insurancePolicyNumber.trim(),
       memberId: row.insuranceMemberId.trim(),
-      planType: 'Individual Comprehensive',
-      sumInsured: 500000,
-      validFrom: row.joiningDate || now.slice(0, 10),
+      planType: '',
+      sumInsured: 0,
+      validFrom: '',
       validTill: '',
-      tpaContact: '1800-425-9900',
+      tpaContact: '',
     },
     activityLogs: [
       {

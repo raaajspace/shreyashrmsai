@@ -49,8 +49,8 @@ export function employeeReadKeys(p: PermissionKey[], e: JsonRecord): string[] {
 // never seeded with another user's local records.
 export function blankEmployee(): Employee {
   const strings = Object.fromEntries([...GENERAL,...PERSONAL,...EXIT,...OFFER,'previousCtc'].filter(k=>k!=='id').map(k=>[k,'']));
-  return { ...strings, id:'', entity:'Shreyas Media', department:'', employmentType:'Full-Time', status:'Draft', gender:'Other', maritalStatus:'Others', bloodGroup:'O+', shirtSize:'M',
-    salaryConfig:{grossSalary:0,basicSalary:0,hra:0,otherAllowances:0,employeePf:0,employerPf:0,tds:0,pt:0,workingDays:26,lopDays:0},
+  return { ...strings, id:'', entity:'', department:'', employmentType:'Full-Time', status:'Draft', gender:'Other', maritalStatus:'Others', bloodGroup:'O+', shirtSize:'M',
+    salaryConfig:{grossSalary:0,basicSalary:0,hra:0,otherAllowances:0,employeePf:0,employerPf:0,tds:0,pt:0,workingDays:0,lopDays:0},
     insurance:{provider:'',policyNumber:'',memberId:'',planType:'',sumInsured:0,validFrom:'',validTill:'',tpaContact:''},
     documents:[],salaryAdvances:[],payslips:[],activityLogs:[],notes:[],salaryRevisions:[],designationRevisions:[],assets:[],entryChecklist:[],exitChecklist:[],
   } as unknown as Employee;
@@ -75,6 +75,9 @@ const MODULES: Record<string,{read: PermissionKey[]; write: PermissionKey[]}> = 
   managedAssets:{read:['assets.manage','profile.assets','formalities.exit'],write:['assets.manage']},
   reimbursements:{read:['reimbursements.manage'],write:['reimbursements.manage']},
   employeeRequests:{read:['requests.manage'],write:['requests.manage']},
+  writerDrafts:{read:['contentWriter.use'],write:['contentWriter.use']},
+  savedSalarySheets:{read:['payroll.view','payroll.generate'],write:['payroll.generate']},
+  aiConfigs:{read:['settings.checklists'],write:['settings.checklists']},
 };
 const CUSTOM_SCOPES: Record<string,{read:PermissionKey[];write:PermissionKey[]}> = {
  'employee-personal':{read:['profile.viewPersonal','profile.editPersonal'],write:['profile.editPersonal']},

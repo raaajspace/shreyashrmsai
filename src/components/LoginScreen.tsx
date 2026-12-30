@@ -6,10 +6,12 @@ import { OutlinedField } from './OutlinedField';
 
 import { signInAdmin, type ActiveSession } from '../utils/authApi';
 
-interface LoginScreenProps { onSuccess: (session: ActiveSession) => void; }
+import {signInEmployee,type EmployeeSession} from '../utils/employeePortalApi';
+interface LoginScreenProps { onSuccess: (session: ActiveSession | EmployeeSession) => void; }
 export const ADMINS_STORAGE_KEY = 'shreyas_hrms_admins_v1';
 
 export function LoginScreen({ onSuccess }: LoginScreenProps) {
+  const [employeeMode,setEmployeeMode]=useState(window.location.pathname==='/employee');
   const [username, setUsername] = useState('');
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
@@ -50,8 +52,8 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     if (!trimmedUser) {
       nextUserError = 'Enter a username';
     }
-    if (!/^[0-9]{4}$/.test(trimmedCode)) {
-      nextCodeError = 'Enter your four-digit passcode';
+    if (employeeMode?trimmedCode.length<12:! /^[0-9]{4}$/.test(trimmedCode)) {
+      nextCodeError = employeeMode?'Enter your employee password':'Enter your four-digit passcode';
     }
 
     if (nextUserError || nextCodeError) {
@@ -71,7 +73,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     setSubmitting(true);
 
     try {
-      const session = await signInAdmin(trimmedUser, passcode);
+      const session = await (employeeMode?signInEmployee(trimmedUser,passcode):signInAdmin(trimmedUser, passcode));
       onSuccess(session);
     } catch (err) {
       setPasscodeError(err instanceof Error ? err.message : 'Sign-in failed.');
@@ -158,15 +160,16 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
                   className="font-display text-[32px] font-medium leading-[1.18] tracking-[-0.025em] text-[#1f1f1f] sm:text-[36px]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Administrator Sign in
+                  {employeeMode?'Employee Portal':'Administrator Sign in'}
                 </h1>
 
                 <p className="mt-3 max-w-[32ch] text-[15px] leading-[1.55] text-[#444746]">
-                  Sign in with your administrator username and four-digit passcode.
+                  {employeeMode?'Sign in with the username and password issued by HR.':'Sign in with your administrator username and four-digit passcode.'}
                 </p>
                 <p className="mt-6 text-[13px] text-[#5f6368]">
-                  Administrator access is determined by the assigned role and permissions.
+                  {employeeMode?'Access your own records and submit requests.':'Administrator access is determined by the assigned role and permissions.'}
                 </p>
+                <button type="button" disabled={submitting} onClick={()=>{handleClear();setEmployeeMode(!employeeMode);}} className="mt-5 text-sm font-medium text-[#0b57d0] hover:underline">{employeeMode?"Administrator sign in":"Employee Portal sign in"}</button>
               </div>
             </motion.div>
 
@@ -186,7 +189,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
               <div className="flex flex-col gap-5 pt-1 md:pt-2">
                 <OutlinedField
                   inputRef={usernameInputRef}
-                  label="Administrator Username"
+                  label={employeeMode?"Employee username":"Administrator Username"}
                   name="username"
                   autoComplete="username"
                   spellCheck={false}
@@ -202,19 +205,19 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
 
                 <OutlinedField
                   inputRef={passcodeInputRef}
-                  label="4-digit passcode"
+                  label={employeeMode?"Password":"4-digit passcode"}
                   name="passcode"
                   type={showPasscode ? 'text' : 'password'}
                   autoComplete="current-password"
-                  inputMode="numeric"
-                  pattern="[0-9]{4}"
-                  maxLength={4}
+                  inputMode={employeeMode?"text":"numeric"}
+                  pattern={employeeMode?undefined:"[0-9]{4}"}
+                  maxLength={employeeMode?128:4}
                   value={passcode}
                   disabled={submitting}
                   error={passcodeError}
                   className={showPasscode ? 'tabular-nums tracking-[0.08em]' : 'tracking-[0.2em]'}
                   onChange={(e) => {
-                    setPasscode(e.target.value.replace(/[^0-9]/g, '').slice(0, 4));
+                    setPasscode(employeeMode?e.target.value:e.target.value.replace(/[^0-9]/g, '').slice(0, 4));
                     if (passcodeError) setPasscodeError('');
                   }}
                   trailing={

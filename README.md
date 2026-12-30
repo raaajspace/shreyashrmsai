@@ -1,74 +1,49 @@
 # Shreyas HRMS — secure administrator deployment
 
-This branch reconciles the latest AI Studio source archive with the prior
-reviewed secure-administrator deployment. The new optional-database workflow
-and environment variable names are supported. It retains the secure server-side
-sessions, API authorization, workspace scoping, and complete frontend from
-the reviewed version instead of reintroducing regressions in the new archive.
-Private payslip/insurance PDFs and unreferenced screenshots are excluded.
-The insurance sample is a clearly fictional test document.
+## Hosted MySQL rollout — read before upgrading
 
-## Security scope (review before deploying)
+Hostinger MySQL is the authoritative store. Administrators load the latest
+workspace on sign-in, automatically save submitted changes, and refresh
+every five seconds and on window focus. Changes are reconciled by record ID
+against their last confirmed version; different edits can merge, while edits
+to the same field or competing draft publications stop for review. MySQL uses
+atomic compare-and-swap on the existing JSON snapshot. The workspace is
+still a JSON snapshot, not a normalized relational database.
 
-This is an administrator-only rollout, not a finished multi-user HR platform.
-The server-configured Super Admin can create additional **Full Access Admin**
-accounts after connecting Hostinger MySQL. They can access all workspace data,
-including payroll, but only the Super Admin can manage accounts. The browser's
-old default passcode, legacy local admin accounts and employee portal credentials
-are not valid server credentials. Public candidate links are disabled; internal
-manual/AI draft entry and administrator Hola preview remain available.
-Do not use real HR records until the operator has reviewed these limits.
+**Existing data:** do not change DATABASE_URL, DB_WORKSPACE_KEY or MYSQL_TABLE
+on the production deployment. This upgrade does not DROP, truncate, recreate,
+or clear existing workspace or administrator tables. Hardcoded fixture
+generators and demo-reset controls are removed; records already in MySQL
+are left intact, regardless of their origin. Manual snapshot replacement and
+bulk workspace deletion through the MySQL API are disabled. The database
+tab provides read-only backups. The previous browser-only copies remain
+available through the explicit legacy export; never automatically overwrite
+MySQL using these older copies. Before deploying, export backups from each
+computer that may have unsynced records, plus a MySQL backup. Reconcile
+missing records individually after the deployment, not by replacing the row.
 
-- Server-only credentials; random opaque, revocable 8-hour sessions in HttpOnly,
-  Secure, SameSite=Strict production cookies. Session store and login limits
-  are process-local, so restart invalidates sessions. Use one Node process
-  (or implement a shared session/rate-limit store before horizontal scaling).
-- **Four-digit PIN option (requested by the repository owner):** the server
-  now requires exactly four ASCII digits in SUPER_ADMIN_PASSWORD. This is
-  substantially weaker than a long password or passkey. Five consecutive
-  invalid attempts within an hour trigger a one-hour account-wide lockout,
-  including otherwise-correct attempts. The limiter is in memory and resets on
-  process restart; it is not protection against determined guessing or denial
-  of service. Restrict the deployment to trusted devices/networks (or use a
-  separate authenticated access gateway) before entering real HR records.
-  Do not reuse the PIN from another system. Leading zeros are accepted.
-- All data and AI APIs, including AI scanning/generation and database read,
-  test, write and delete, require a verified administrator session. Mutating requests
-  require a same-origin custom header. Only non-secret health/auth status and
-  login/logout are publicly reachable. Public registration is always blocked.
-  Missing auth configuration fails closed. Additional administrators use
-  a 16–256 character password, salted scrypt hashes in a separate MySQL
-  account table, independent login throttling, and no public registration.
-  Owner-only account-management APIs never return password hashes. Each
-  protected request by an additional admin checks that the persisted account
-  still exists and matches the session revision. Revoking/recreating an account
-  invalidates previous sessions, including across processes. Already downloaded
-  local workspace copies cannot be remotely erased.
-- The backend enforces one provider, one workspace key and one table from
-  server configuration. The browser cannot change those values or supply
-  database credentials. Modern Supabase secret keys and legacy service-role
-  keys are supported. Hostinger MySQL reads DATABASE_URL on the server and uses
-  parameter-bound SQL with a fixed table and workspace key.
-- Remote snapshots do not store or return the disabled legacy employee portal
-  plaintext password. Existing backups or browser copies may still contain
-  old credentials; keep them private and do not reuse them.
-- The UI still uses localStorage for workspace records. A logged-out browser's
-  local data may remain on disk; use a trusted, dedicated administrator device,
-  not shared/public computers. Do not interpret browser sign-out as secure
-  erasure of existing data.
-- Synchronization is whole-snapshot, not per-record transactional sync; by
-  default it is manual. MySQL uses manual sync and atomic stale-version rejection;
-  other providers require explicit opt-in to auto-sync each session.
-  Use one editing device at a time, keep backups, and avoid conflicting writes.
-  A push replaces the remote workspace snapshot. Pull replaces matching local
-  records. A full production multi-user release needs record-level authorization,
-  a shared identity/session store, concurrent-write control, and securely scoped
-  invitation/employee APIs.
-- The old ZIP and hardcoded login appeared in repository history. Removing the
-  ZIP from this branch does not remove old commits. Treat the historic password
-  as compromised; rotate it anywhere it was reused, restrict the repository
-  visibility, and arrange history cleanup if sensitive files were exposed.
-  No actual keys belong in this repository.
+**Access:** administrators retain their custom role permissions across
+companies, with the existing four-digit PIN option and per-account access
+checks. The Super Admin alone assigns employee portal credentials from an
+Active Squad profile. Employees sign in at /employee, using newly issued
+usernames/passwords of 12–128 characters, and can view only their own profile,
+payslips, documents and assigned assets. Contact updates and pending leave,
+bank and reimbursement requests write directly to the same workspace.
+Employee credentials are salted scrypt hashes in a new workspace-bound
+hrms_employee_accounts table; old browser/plaintext portal passwords are
+not accepted. Accounts require an active employee and revision checks on
+every request. Public registration is disabled; candidate onboarding
+uses separate expiring single-use invitation capabilities.
+
+All credentials remain server-only. Production cookies are HttpOnly, Secure,
+and SameSite=Strict. Sessions and rate limits are process-local, so restart
+requires re-login; use one application process or add a shared session/rate
+limit store before horizontal scaling. A four-digit administrator PIN has
+limited entropy and the lockout does not replace stronger access control:
+restrict the public admin site to trusted devices/networks or an authenticated
+gateway. Review permissions and use a disposable test database before
+introducing confidential employee data. Historic repository files and old
+browser exports may contain personal information; keep them private.
 
 ## Hostinger deployment (test on a temporary domain first)
 
@@ -119,16 +94,12 @@ DB_WORKSPACE_KEY=shreyas-test
 MYSQL_TABLE=hrms_workspace_state
 ```
 
-   In HRMS Settings → Database & Backup, refresh status, select Hostinger
-   MySQL, and click Test Connection. The server creates its workspace table
-   if absent; it does not overwrite existing rows during the test. Push
-   and Pull remain manual for MySQL. The first push can initialize an empty
-   workspace; if a snapshot already exists, pull it before saving. A stale
-   version is rejected; back up the browser copy and pull the latest version
-   before manually reconciling changes. Use a disposable test workspace and
-   fictional data first. The existing JSON
-   backup/restore format is unchanged. This is still snapshot storage; it
-   does not yet create separate relational employee/payroll tables.
+   Open Settings → Database & Backup and click Test connection. The server
+   uses the existing workspace and creates missing tables if necessary.
+   The dashboard automatically syncs, with no Push or Pull required. Check
+   the MySQL status in the top banner and use Download MySQL backup to export
+   the authoritative data. If an older PC has records that never reached
+   MySQL, use Export this PC's legacy data and reconcile those records.
 
    **Custom administrator roles (MySQL):** Sign in as the configured Super
    Admin. Open Settings → Roles & Permissions → Add Admin. Enter a display
@@ -136,8 +107,7 @@ MYSQL_TABLE=hrms_workspace_state
    (including leading zeros), and select the individual permissions. The
    selected permissions apply across all companies. Each admin uses the same
    sign-in screen, but only receives the authorized workspace fields and
-   modules from the server. Role/account management, full database push/pull,
-   backup/reset, and permanent employee deletion remain Super Admin-only.
+   modules from the server. Role/account management, MySQL backup exports and permanent individual employee deletion remain Super Admin-only.
    Bulk import requires the combined invite, publish, personal-edit,
    salary-configuration and insurance-management permissions because its
    CSV rows contain all of those categories of data.
@@ -150,13 +120,13 @@ MYSQL_TABLE=hrms_workspace_state
    Edit permissions or revoke an account to invalidate existing sessions.
    Back up the account table separately from workspace JSON.
 
-   Restricted admins load their authorized workspace from MySQL at sign-in.
-   After completing edits within a module, click **Save changes** in the
-   workspace banner to persist them; refresh to retrieve current data.
-   Concurrent saves use version checks and stale edits are rejected. The
-   Super Admin should also pull the latest snapshot before editing/pushing.
-   Some workflows require more than one permission (e.g. publishing and
-   configuring salary). Employee portal/public registration are still paused.
+   Both owner and scoped administrators load current MySQL records at
+   sign-in. Submitted changes save automatically and other browsers refresh
+   every five seconds. Conflicts stop saving rather than overwriting newer
+   records; export pending changes before explicitly loading the latest
+   version. Candidate onboarding and the employee portal use scoped APIs.
+   Employee account provisioning is Super Admin-only to prevent a limited
+   administrator from impersonating an employee and seeing payroll.
 
    A four-digit PIN is a deliberately low-entropy credential. The app hashes
    secondary PINs, rate-limits failures and enforces a server-side lockout;

@@ -49,7 +49,7 @@ import type {
 import { AvatarDP } from './AvatarDP';
 import { CustomFieldsSection } from './CustomFieldsSection';
 import { buildRecordKey } from '../utils/customFields';
-import { generatePortalPassword } from '../utils/reimbursementsAndRequests';
+import { EmployeePortalAccountPanel } from './EmployeePortalAccountPanel';
 import {
   ProfileAssetsTab,
   ProfileNotesTab,
@@ -73,7 +73,6 @@ import { isSafeImageOrDocUrl } from '../utils/settingsDefaults';
 import {
 
   EMPLOYMENT_TYPES,
-  ENTITIES,
   buildMailtoHref,
   buildWhatsAppHref,
   calculateSalaryBreakdown,
@@ -672,7 +671,7 @@ export function EmployeeProfile({
             </div>
 
             <div className="sm:col-span-2 lg:col-span-4 rounded-2xl border border-[#dce6f7] bg-white p-4 text-sm text-[#5f6368]">
-              Employee portal sign-in is disabled during the secure rollout.
+              Publish this member first, then configure Employee Portal access on the active profile.
             </div>
 
             <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-3 pt-1">
@@ -827,11 +826,7 @@ export function EmployeeProfile({
             </div>)}
           </div>
 
-          {employee.status !== 'Draft' && (
-            <div className="mt-4 rounded-2xl border border-[#e5e8ec] bg-[#f8fafd] px-4 py-3 print:hidden text-sm text-[#5f6368]">
-              Employee portal access is paused. Old credentials will not work; new credentials must be provisioned when scoped server access is ready.
-            </div>
-          )}
+          {employee.status === 'Active' && !permissions && <EmployeePortalAccountPanel key={employee.id} employeeId={employee.id} squadId={employee.squadId}/>}
         </div>
       </section>
 
