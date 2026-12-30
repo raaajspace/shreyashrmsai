@@ -13,6 +13,8 @@ import { ModalShell } from './ProfileModals';
 
 interface ProfileSalaryTabProps {
   employee: Employee;
+  canConfigure?: boolean;
+  canManageAdvances?: boolean;
   onSaveSalaryConfig: (config: SalaryConfig) => void;
   onAddAdvance: (advance: Omit<SalaryAdvance, 'id'>) => void;
   onToggleAdvance: (advanceId: string) => void;
@@ -21,6 +23,8 @@ interface ProfileSalaryTabProps {
 
 export function ProfileSalaryTab({
   employee,
+  canConfigure = true,
+  canManageAdvances = true,
   onSaveSalaryConfig,
   onAddAdvance,
   onToggleAdvance,
@@ -62,6 +66,7 @@ export function ProfileSalaryTab({
   };
 
   const handleSaveSalary = () => {
+    if (!canConfigure) return;
     onSaveSalaryConfig(draft);
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 2200);
@@ -69,6 +74,7 @@ export function ProfileSalaryTab({
 
   const handleCreateAdvance = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageAdvances) return;
     const amount = Number(advAmount) || 0;
     const monthlyDeduction = Number(advMonthly) || 0;
     if (amount <= 0) return;
@@ -161,6 +167,7 @@ export function ProfileSalaryTab({
             )}
             <button
               type="button"
+              disabled={!canConfigure}
               onClick={handleSaveSalary}
               className="h-9 rounded-full bg-[#0b57d0] px-5 text-[13.5px] font-medium text-white hover:bg-[#0842a0] whitespace-nowrap"
             >
@@ -185,6 +192,7 @@ export function ProfileSalaryTab({
                 type="number"
                 min={0}
                 value={draft[field.key]}
+                disabled={!canConfigure}
                 onChange={(e) => updateNum(field.key, e.target.value)}
                 className="mt-1.5 h-10 w-full rounded-[8px] border border-[#d6dce4] px-3 text-[14px] text-[#1f1f1f] tabular-nums outline-none focus:border-[#0b57d0]"
               />
@@ -229,6 +237,7 @@ export function ProfileSalaryTab({
           </div>
           <button
             type="button"
+            disabled={!canManageAdvances}
             onClick={() => setAddModalOpen(true)}
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#e8f0fe] px-4 text-[13.5px] font-medium text-[#0b57d0] hover:bg-[#d3e3fd] whitespace-nowrap"
           >
@@ -292,6 +301,7 @@ export function ProfileSalaryTab({
                       <td className="py-3 pr-4 whitespace-nowrap">
                         <button
                           type="button"
+                          disabled={!canManageAdvances}
                           onClick={() => onToggleAdvance(adv.id)}
                           className={`text-[12.5px] font-medium hover:underline ${
                             adv.active && balance > 0 ? 'text-[#0b57d0]' : 'text-[#5f6368]'
@@ -303,6 +313,7 @@ export function ProfileSalaryTab({
                       <td className="py-3 text-right">
                         <button
                           type="button"
+                          disabled={!canManageAdvances}
                           onClick={() => onDeleteAdvance(adv.id)}
                           aria-label="Delete advance"
                           className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#b3261e] hover:bg-[#fce8e6]"

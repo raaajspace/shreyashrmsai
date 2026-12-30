@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
+import { ScopedDashboard } from './components/ScopedDashboard';
 import { DashboardShell } from './components/DashboardShell';
 import { LoginScreen } from './components/LoginScreen';
 import { getAdminSession, signOutAdmin, type ActiveSession } from './utils/authApi';
@@ -73,7 +74,9 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AnimatePresence mode="wait">
-        {session ? (
+        {session ? (session.permissions !== null ? (
+          <ScopedDashboard key={"scoped-"+session.username} session={session} onSignOut={handleSignOut}/>
+        ) : (
           <DashboardShell
             key="dashboard"
             username={session.username}
@@ -82,7 +85,7 @@ export default function App() {
             permissions={session.permissions}
             onSignOut={handleSignOut}
           />
-        ) : (
+        )) : (
           <LoginScreen key="login" onSuccess={setSession} />
         )}
       </AnimatePresence>

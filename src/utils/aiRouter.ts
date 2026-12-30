@@ -1,3 +1,4 @@
+import { workspaceStorage } from './workspaceStorage';
 import type { AiLlmConfig, AiModelId, AiUseCase } from '../types/employee';
 
 export const AI_LLMS_STORAGE_KEY = 'shreyas_hrms_ai_llms_v1';
@@ -79,7 +80,7 @@ export function createDefaultAiLlms(): AiLlmConfig[] {
 export function loadAiLlmConfigs(): AiLlmConfig[] {
   const today = new Date().toISOString().slice(0, 10);
   try {
-    const raw = window.localStorage.getItem(AI_LLMS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(AI_LLMS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as AiLlmConfig[];
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -104,7 +105,7 @@ export function loadAiLlmConfigs(): AiLlmConfig[] {
 
 export function saveAiLlmConfigs(configs: AiLlmConfig[]): void {
   try {
-    window.localStorage.setItem(AI_LLMS_STORAGE_KEY, JSON.stringify(configs));
+    workspaceStorage.setItem(AI_LLMS_STORAGE_KEY, JSON.stringify(configs));
   } catch {
     // Ignore storage errors
   }

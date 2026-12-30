@@ -1,8 +1,9 @@
+import type { PermissionKey } from '../types/employee';
 export interface ActiveSession {
   username: string;
   displayName: string;
-  roleName: 'Super Admin' | 'Full Access Admin';
-  permissions: null;
+  roleName: string;
+  permissions: PermissionKey[] | null;
   kind: 'admin';
 }
 
@@ -21,7 +22,7 @@ export async function getAdminSession(signal?: AbortSignal): Promise<ActiveSessi
   if (response.status === 401 || response.status === 503) return null;
   const result = await readApiJson<{ session?: ActiveSession; error?: string }>(response);
   if (!response.ok) throw new Error(result.error || 'Unable to verify the server session.');
-  return result.session?.kind === 'admin' && ['Super Admin', 'Full Access Admin'].includes(result.session.roleName) ? result.session : null;
+  return result.session?.kind === 'admin' && (result.session.roleName === 'Super Admin' && result.session.permissions === null || Array.isArray(result.session.permissions)) ? result.session : null;
 }
 
 export async function signInAdmin(username: string, password: string): Promise<ActiveSession> {

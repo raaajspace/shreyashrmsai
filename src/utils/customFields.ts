@@ -1,3 +1,4 @@
+import { workspaceStorage } from './workspaceStorage';
 import type {
   CustomFieldDefinition,
   CustomFieldScope,
@@ -250,7 +251,7 @@ export function formatCustomFieldDisplayValue(
 
 export function loadCustomFields(): CustomFieldDefinition[] {
   try {
-    const raw = window.localStorage.getItem(CUSTOM_FIELDS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(CUSTOM_FIELDS_STORAGE_KEY);
     if (!raw) return createDefaultCustomFields();
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed as CustomFieldDefinition[];
@@ -262,7 +263,7 @@ export function loadCustomFields(): CustomFieldDefinition[] {
 
 export function loadCustomFieldValues(): CustomFieldValuesMap {
   try {
-    const raw = window.localStorage.getItem(CUSTOM_FIELD_VALUES_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(CUSTOM_FIELD_VALUES_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {

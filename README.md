@@ -130,19 +130,41 @@ MYSQL_TABLE=hrms_workspace_state
    backup/restore format is unchanged. This is still snapshot storage; it
    does not yet create separate relational employee/payroll tables.
 
-   **Add Admin:** Sign in as the configured Super Admin. Open Settings →
-   Roles & Permissions → Add Admin. Enter a name, unique username, and
-   a strong password of at least 16 characters; confirm that the account
-   will have access to every company, payroll record and document. The
-   server creates the separate `hrms_admin_accounts` table (the database
-   user must have CREATE, SELECT, INSERT and DELETE privileges). Do not use
-   that reserved table name for MYSQL_TABLE. Additional admins sign in with
-   their username and password on the same screen. The Super Admin still
-   uses their existing four-digit PIN. Revoke an account to end its sessions;
-   for password reset, revoke then recreate. Back up the account table
-   separately from workspace JSON. Legacy admin records are reference only.
-   Restricted-role or employee logins are not enabled. Do not grant full
-   access to anyone who should see only one company or module.
+   **Custom administrator roles (MySQL):** Sign in as the configured Super
+   Admin. Open Settings → Roles & Permissions → Add Admin. Enter a display
+   name, unique username, custom role name, exactly four numeric digits
+   (including leading zeros), and select the individual permissions. The
+   selected permissions apply across all companies. Each admin uses the same
+   sign-in screen, but only receives the authorized workspace fields and
+   modules from the server. Role/account management, full database push/pull,
+   backup/reset, and permanent employee deletion remain Super Admin-only.
+   Bulk import requires the combined invite, publish, personal-edit,
+   salary-configuration and insurance-management permissions because its
+   CSV rows contain all of those categories of data.
+
+   The existing `hrms_admin_accounts` table is extended with role_name and
+   permissions_json; the database user needs CREATE, ALTER, SELECT, INSERT,
+   UPDATE and DELETE privileges. Existing workspace snapshots and account
+   rows are preserved. Previous full-access secondary accounts are disabled
+   until the owner edits their role, selects permissions and resets their PIN.
+   Edit permissions or revoke an account to invalidate existing sessions.
+   Back up the account table separately from workspace JSON.
+
+   Restricted admins load their authorized workspace from MySQL at sign-in.
+   After completing edits within a module, click **Save changes** in the
+   workspace banner to persist them; refresh to retrieve current data.
+   Concurrent saves use version checks and stale edits are rejected. The
+   Super Admin should also pull the latest snapshot before editing/pushing.
+   Some workflows require more than one permission (e.g. publishing and
+   configuring salary). Employee portal/public registration are still paused.
+
+   A four-digit PIN is a deliberately low-entropy credential. The app hashes
+   secondary PINs, rate-limits failures and enforces a server-side lockout;
+   the lockout is process-local rather than durable across restarts. Restrict
+   public exposure using a trusted network or stronger access gateway before
+   entering real payroll/employee data. Use separate browser profiles/devices:
+   older Super Admin workspace backups may still be present in that browser's
+   local storage. Test each role in a disposable workspace before real use.
 
    **Alternative: Supabase.** Verify the deployed root and /api/health before linking a database. In
    Hostinger's Node.js dashboard, use Databases → Connect → Supabase, select

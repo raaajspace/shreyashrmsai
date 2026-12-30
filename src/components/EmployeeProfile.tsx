@@ -1,3 +1,4 @@
+import type { PermissionKey } from '../types/employee';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -117,6 +118,7 @@ const TABS: { id: ProfileTab; label: string }[] = [
 ];
 
 interface EmployeeProfileProps {
+  permissions?: PermissionKey[] | null;
   employee: Employee;
   entities: EntityRecord[];
   payslipTemplate: PayslipTemplateConfig;
@@ -172,6 +174,7 @@ interface EmployeeProfileProps {
 }
 
 export function EmployeeProfile({
+  permissions,
   employee,
   entities,
   payslipTemplate,
@@ -199,7 +202,13 @@ export function EmployeeProfile({
   onDeleteAsset,
   onEnsureAssetType,
 }: EmployeeProfileProps) {
-  const [activeTab, setActiveTab] = useState<ProfileTab>('personal');
+  const can=(...keys:PermissionKey[])=>!permissions||keys.some(k=>permissions.includes(k));
+  const tabKeys:Record<ProfileTab,PermissionKey[]>={
+    personal:['profile.viewPersonal','profile.editPersonal'],communication:['profile.viewPersonal','profile.editPersonal'],education:['profile.viewPersonal','profile.editPersonal'],bank:['profile.viewPersonal','profile.editPersonal'],
+    social:['profile.viewPersonal','profile.editPersonal'],documents:['profile.documents','mediaManager.view'],salary:['payroll.view','payroll.configureSalary','payroll.manageAdvances','payroll.generate'],revisions:['profile.revisions'],payslips:['payroll.view','payroll.generate'],insurances:['insurances.manage'],assets:['profile.assets','assets.manage'],notes:['profile.notes'],logs:['settings.logs'],
+  };
+  const visibleTabs=TABS.filter(t=>can(...tabKeys[t.id]));
+  const [activeTab, setActiveTab] = useState<ProfileTab>(visibleTabs[0]?.id || 'personal');
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Employee>(employee);
   const [insuranceDraft, setInsuranceDraft] = useState<InsuranceDetails>(employee.insurance);
@@ -267,6 +276,7 @@ export function EmployeeProfile({
   };
 
   const handleTabChange = (tab: ProfileTab) => {
+    if(!can(...tabKeys[tab])) return;
     setActiveTab(tab);
     setEditing(false);
     setDraft(employee);
@@ -274,6 +284,7 @@ export function EmployeeProfile({
   };
 
   const handleSaveSection = (sectionName: string) => {
+    if(!can('profile.editPersonal')) return;
     onUpdateFields(employee.id, draft, sectionName);
     setEditing(false);
     showToast(`${sectionName} saved`);
@@ -418,7 +429,7 @@ export function EmployeeProfile({
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eceff3] pb-4">
       <h3 className="font-display text-[17px] font-medium text-[#1f1f1f]">{sectionName}</h3>
       <div className="flex items-center gap-2">
-        {editing ? (
+        {!can('profile.editPersonal') ? null : editing ? (
           <>
             <button
               type="button"
@@ -528,46 +539,46 @@ export function EmployeeProfile({
             )}
           </AnimatePresence>
 
-          <button
+          {can('profile.notes') && (<button
             type="button"
             onClick={() => handleTabChange('notes')}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#d6dce4] bg-white px-4 text-[13.5px] font-medium text-[#1f1f1f] hover:bg-[#f0f4f9] whitespace-nowrap"
           >
             <StickyNote className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Notes ({employee.notes.length})</span>
-          </button>
+          </button>)}
 
-          <button
+          {can('profile.assets','assets.manage') && (<button
             type="button"
             onClick={() => handleTabChange('assets')}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#d6dce4] bg-white px-4 text-[13.5px] font-medium text-[#1f1f1f] hover:bg-[#f0f4f9] whitespace-nowrap"
           >
             <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Assets ({employee.assets.filter((a) => a.status === 'Assigned').length})</span>
-          </button>
+          </button>)}
 
-          <button
+          {can('squad.export') && (<button
             type="button"
             onClick={() => setShareOpen(true)}
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#d6dce4] bg-white px-4 text-[13.5px] font-medium text-[#1f1f1f] hover:bg-[#f0f4f9] whitespace-nowrap"
           >
             <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Share</span>
-          </button>
+          </button>)}
 
-          <button
+          {can('squad.export') && (<button
             type="button"
             onClick={() => setDownloadOpen(true)}
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0b57d0] px-4 text-[13.5px] font-medium text-white hover:bg-[#0842a0] whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Download / Print</span>
-          </button>
+          </button>)}
         </div>
       </div>
 
       {/* HR Review & Publish Banner for Draft Profiles */}
-      {employee.status === 'Draft' && (
+      {employee.status === 'Draft' && can('squad.publishDrafts') && (
         <section className="rounded-[22px] border border-[#c2d7fa] bg-[#f4f8ff] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -675,13 +686,13 @@ export function EmployeeProfile({
                   }}
                 />
               </label>
-              <button
+              {can('payroll.configureSalary') && (<button
                 type="button"
                 onClick={() => handleTabChange('salary')}
                 className="text-[13px] font-medium text-[#0b57d0] hover:underline"
               >
                 Configure Salary in Salary & Advances tab →
-              </button>
+              </button>)}
             </div>
           </div>
         </section>
@@ -703,7 +714,7 @@ export function EmployeeProfile({
           )}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
 
-          <label className="absolute right-4 top-4 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-white/90 px-3.5 text-[12.5px] font-medium text-[#1f1f1f] backdrop-blur-sm transition-colors hover:bg-white">
+          {can('profile.editPersonal','squad.edit') && (<label className="absolute right-4 top-4 inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-white/90 px-3.5 text-[12.5px] font-medium text-[#1f1f1f] backdrop-blur-sm transition-colors hover:bg-white">
             <Camera className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Change Cover</span>
             <input
@@ -712,7 +723,7 @@ export function EmployeeProfile({
               className="hidden"
               onChange={(e) => void handleCoverUpload(e.target.files?.[0])}
             />
-          </label>
+          </label>)}
         </div>
 
         <div className="px-6 pb-6 sm:px-8">
@@ -726,7 +737,7 @@ export function EmployeeProfile({
                   textClassName="text-[40px]"
                   rounded="rounded-[20px]"
                 />
-                <label
+                {can('profile.editPersonal','squad.edit') && (<label
                   title="Upload Display Picture"
                   className="absolute -bottom-1 -right-1 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-white bg-[#0b57d0] text-white shadow-sm transition-transform hover:scale-105"
                 >
@@ -737,7 +748,7 @@ export function EmployeeProfile({
                     className="hidden"
                     onChange={(e) => void handleDpUpload(e.target.files?.[0])}
                   />
-                </label>
+                </label>)}
               </div>
 
               <div className="min-w-0">
@@ -805,9 +816,9 @@ export function EmployeeProfile({
                 <span className="text-[#5f6368]">({getTenureString(employee.joiningDate)})</span>
               </span>
             </div>
-            <div className="text-[#5f6368]">
+            {can('payroll.view','payroll.configureSalary','payroll.generate') && (<div className="text-[#5f6368]">
               Net Pay Est.: <strong className="font-medium text-[#1f1f1f] tabular-nums">{formatINR(liveSalary.netSalary)}</strong>
-            </div>
+            </div>)}
           </div>
 
           {employee.status !== 'Draft' && (
@@ -824,7 +835,7 @@ export function EmployeeProfile({
         aria-label="Employee profile sections"
         className="flex flex-wrap items-center gap-1.5 rounded-[18px] border border-[#e5e8ec] bg-[#f8fafd] p-1.5 print:hidden"
       >
-        {TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const active = activeTab === tab.id;
           return (
             <button
@@ -854,7 +865,7 @@ export function EmployeeProfile({
           exit={{ opacity: 0, y: -4 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         >
-          {activeTab === 'personal' && (
+          {activeTab === 'personal' && can(...tabKeys.personal) && (
             <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               {renderEditBar('Personal Details')}
               <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -1009,7 +1020,7 @@ export function EmployeeProfile({
             </section>
           )}
 
-          {activeTab === 'communication' && (
+          {activeTab === 'communication' && can(...tabKeys.communication) && (
             <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               {renderEditBar('Communication Details')}
               <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -1032,7 +1043,7 @@ export function EmployeeProfile({
             </section>
           )}
 
-          {activeTab === 'education' && (
+          {activeTab === 'education' && can(...tabKeys.education) && (
             <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               {renderEditBar('Education & Previous Employment')}
               <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -1057,7 +1068,7 @@ export function EmployeeProfile({
             </section>
           )}
 
-          {activeTab === 'bank' && (
+          {activeTab === 'bank' && can(...tabKeys.bank) && (
             <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               {renderEditBar('Bank & Tax Details')}
               <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -1110,7 +1121,7 @@ export function EmployeeProfile({
             </section>
           )}
 
-          {activeTab === 'documents' && (
+          {activeTab === 'documents' && can(...tabKeys.documents) && (
             <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eceff3] pb-4">
                 <div>
@@ -1191,7 +1202,7 @@ export function EmployeeProfile({
             </section>
           )}
 
-          {activeTab === 'social' && (
+          {activeTab === 'social' && can(...tabKeys.social) && (
             <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               {renderEditBar('Social Handles & Vibe Hub')}
 
@@ -1269,10 +1280,12 @@ export function EmployeeProfile({
             </section>
           )}
 
-          {activeTab === 'salary' && (
+          {activeTab === 'salary' && can(...tabKeys.salary) && (
             <div className="space-y-6">
               <ProfileSalaryTab
                 employee={employee}
+                canConfigure={can('payroll.configureSalary')}
+                canManageAdvances={can('payroll.manageAdvances')}
                 onSaveSalaryConfig={(cfg) => {
                   onSaveSalaryConfig(employee.id, cfg);
                   showToast('Salary configuration saved');
@@ -1291,7 +1304,7 @@ export function EmployeeProfile({
                 <CustomFieldsSection
                   scope="employee-salary"
                   recordKey={buildRecordKey('employee', employee.id)}
-                  editing
+                  editing={can('payroll.configureSalary','payroll.generate')}
                   title="Custom Salary & Compensation Fields"
                   compact
                 />
@@ -1299,7 +1312,7 @@ export function EmployeeProfile({
             </div>
           )}
 
-          {activeTab === 'payslips' && (
+          {activeTab === 'payslips' && can(...tabKeys.payslips) && (
             <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eceff3] pb-4">
                 <div>
@@ -1418,7 +1431,7 @@ export function EmployeeProfile({
             </section>
           )}
 
-          {activeTab === 'insurances' && (
+          {activeTab === 'insurances' && can(...tabKeys.insurances) && (
             <section className="space-y-6 rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#eceff3] pb-4">
                 <div className="flex items-center gap-2.5">
@@ -1671,7 +1684,7 @@ export function EmployeeProfile({
             </section>
           )}
 
-          {activeTab === 'revisions' && (
+          {activeTab === 'revisions' && can(...tabKeys.revisions) && (
             <ProfileRevisionsTab
               employee={employee}
               onAddSalaryRevision={(rev) => {
@@ -1685,7 +1698,7 @@ export function EmployeeProfile({
             />
           )}
 
-          {activeTab === 'assets' && (
+          {activeTab === 'assets' && can(...tabKeys.assets) && (
             <div className="space-y-6">
               <ProfileAssetsTab
                 employee={employee}
@@ -1716,7 +1729,7 @@ export function EmployeeProfile({
             </div>
           )}
 
-          {activeTab === 'notes' && (
+          {activeTab === 'notes' && can(...tabKeys.notes) && (
             <ProfileNotesTab
               employee={employee}
               onAddNote={(c) => {
@@ -1731,7 +1744,7 @@ export function EmployeeProfile({
             />
           )}
 
-          {activeTab === 'logs' && (
+          {activeTab === 'logs' && can(...tabKeys.logs) && (
             <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
               <div className="border-b border-[#eceff3] pb-4">
                 <h3 className="font-display text-[17px] font-medium text-[#1f1f1f]">

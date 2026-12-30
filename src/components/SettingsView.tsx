@@ -1,3 +1,4 @@
+import { canBulkImport } from '../utils/rolePermissions';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -173,7 +174,6 @@ const ALL_TABS: SettingsTabDef[] = [
     group: 'Data, Payroll & AI',
     icon: Database,
     permission: 'settings.database',
-    altPermission: 'settings.entities',
   },
   {
     id: 'bulk-import',
@@ -182,7 +182,6 @@ const ALL_TABS: SettingsTabDef[] = [
     group: 'Data, Payroll & AI',
     icon: FileSpreadsheet,
     permission: 'squad.invite',
-    altPermission: 'settings.entities',
   },
   {
     id: 'payslip',
@@ -288,8 +287,9 @@ export function SettingsView({
 }: SettingsViewProps) {
   const allowedTabs = ALL_TABS.filter(
     (tab) =>
-      hasPermission(permissions, tab.permission) ||
-      (tab.altPermission ? hasPermission(permissions, tab.altPermission) : false)
+      (tab.id !== 'bulk-import' || canBulkImport(permissions ?? null)) &&
+      (hasPermission(permissions, tab.permission) ||
+      (tab.altPermission ? hasPermission(permissions, tab.altPermission) : false))
   );
   const [activeTab, setActiveTab] = useState<SettingsTabId>(
     initialTab && allowedTabs.some((t) => t.id === initialTab)
