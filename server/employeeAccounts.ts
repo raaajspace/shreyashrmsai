@@ -5,6 +5,7 @@ export type EmployeeAccount = {employeeId:string;username:string;salt:string;has
 export interface EmployeeAccounts {
   find(username:string):Promise<EmployeeAccount|null>;
   forEmployee(id:string):Promise<EmployeeAccount|null>;
+  list():Promise<Pick<EmployeeAccount,'employeeId'|'username'|'enabled'|'revision'>[]>;
   save(account:EmployeeAccount,expectedRevision:string|null):Promise<boolean>;
 }
 export function createEmployeeAccounts(url:string|undefined,workspace:string):EmployeeAccounts|null{
@@ -18,7 +19,11 @@ export function createEmployeeAccounts(url:string|undefined,workspace:string):Em
     const [rows]=await db.execute<RowDataPacket[]>({sql:'SELECT employee_id AS employeeId,username,salt,hash,enabled,revision FROM '+EMPLOYEE_TABLE+' WHERE workspace_key=? AND '+column+'=? LIMIT 1',timeout:10000},[workspace,value]);
     return rows[0]?{...rows[0],enabled:Boolean(rows[0].enabled)} as EmployeeAccount:null;
   };
-  return {find:u=>get('username',u),forEmployee:id=>get('employee_id',id),async save(a,expected){
+  return {find:u=>get('username',u),forEmployee:id=>get('employee_id',id),async list(){
+    await ensure();
+    const [rows]=await db.execute<RowDataPacket[]>({sql:'SELECT employee_id AS employeeId,username,enabled,revision FROM '+EMPLOYEE_TABLE+' WHERE workspace_key=?',timeout:10000},[workspace]);
+    return rows.map(r=>({employeeId:String(r.employeeId),username:String(r.username),enabled:Boolean(r.enabled),revision:String(r.revision)}));
+  },async save(a,expected){
     await ensure();
     try{
       if(expected===null){await db.execute({sql:'INSERT INTO '+EMPLOYEE_TABLE+' (workspace_key,employee_id,username,salt,hash,enabled,revision) VALUES (?,?,?,?,?,?,?)',timeout:10000},[workspace,a.employeeId,a.username,a.salt,a.hash,Number(a.enabled),a.revision]);return true;}

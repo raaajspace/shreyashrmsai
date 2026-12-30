@@ -32,7 +32,7 @@ export function SettingsRolesTab({ admins, isOwner }: {admins: AdminUser[];isOwn
         <div><h2 className="flex items-center gap-2 text-xl font-medium"><Shield size={21}/> Roles &amp; Permissions</h2><p className="mt-2 max-w-2xl text-sm text-[#5f6368]">Create administrators, set a four-digit passcode and choose module access across all companies.</p></div>
         <div className="flex gap-2"><button type="button" onClick={()=>void refresh()} disabled={loading||saving} className="flex gap-2 rounded-full border px-4 py-2 text-sm"><RefreshCw size={16}/> Refresh</button><button type="button" onClick={()=>begin(null)} disabled={!list?.configured||loading||saving||open} className="flex gap-2 rounded-full bg-[#0b57d0] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"><UserPlus size={17}/> Add Admin</button></div>
       </div>
-      {list&&!list.configured&&<p className="mt-4 rounded-xl bg-[#fef7e0] p-4 text-sm">Connect Hostinger MySQL before creating accounts.</p>}
+      {list&&!list.configured&&<p className="mt-4 rounded-xl bg-[#fef7e0] p-4 text-sm">Account management is unavailable. Check Settings → Database.</p>}
       {error&&!open&&<p role="alert" className="mt-4 rounded-xl bg-[#fce8e6] p-3 text-sm text-[#b3261e]">{error}</p>}
       {notice&&<p role="status" className="mt-4 rounded-xl bg-[#e6f4ea] p-3 text-sm text-[#137333]">{notice}</p>}
       {loading&&<p role="status" className="mt-4 text-sm">Loading administrators…</p>}

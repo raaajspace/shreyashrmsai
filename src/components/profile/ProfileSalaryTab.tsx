@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Eye, Plus, Trash2, Upload } from 'lucide-react';
-import type { Employee, SalaryAdvance, SalaryConfig } from '../../types/employee';
+import { Eye, Plus, History, Upload } from 'lucide-react';
+import type { Employee, SalaryAdvance, SalaryConfig, AdvanceRecoveryEntry } from '../../types/employee';
 import {
   calculateSalaryBreakdown,
   formatDateTime,
   formatINR,
   getMonthlyAdvanceDeduction,
-  getTotalOutstandingAdvance,
   readFileAsDataUrl,
 } from '../../utils/hrms';
+import { recoverySummary } from '../../utils/advanceRecovery';
 import { ModalShell } from './ProfileModals';
 
 interface ProfileSalaryTabProps {
@@ -18,7 +18,7 @@ interface ProfileSalaryTabProps {
   onSaveSalaryConfig: (config: SalaryConfig) => void;
   onAddAdvance: (advance: Omit<SalaryAdvance, 'id'>) => void;
   onToggleAdvance: (advanceId: string) => void;
-  onDeleteAdvance: (advanceId: string) => void;
+  onRecordRepayment: (advanceId: string, entry: AdvanceRecoveryEntry) => boolean;
 }
 
 export function ProfileSalaryTab({
@@ -28,7 +28,7 @@ export function ProfileSalaryTab({
   onSaveSalaryConfig,
   onAddAdvance,
   onToggleAdvance,
-  onDeleteAdvance,
+  onRecordRepayment,
 }: ProfileSalaryTabProps) {
   const [draft, setDraft] = useState<SalaryConfig>(employee.salaryConfig);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -37,18 +37,25 @@ export function ProfileSalaryTab({
   const [advAmount, setAdvAmount] = useState('');
   const [advMonthly, setAdvMonthly] = useState('');
   const [advDateTime, setAdvDateTime] = useState(() => new Date().toISOString().slice(0, 16));
-  const [advApprovedBy, setAdvApprovedBy] = useState('raaaj');
+  const [advApprovedBy, setAdvApprovedBy] = useState('');
   const [advTxDetails, setAdvTxDetails] = useState('');
   const [advProofName, setAdvProofName] = useState('');
   const [advProofUrl, setAdvProofUrl] = useState('');
   const [proofPreview, setProofPreview] = useState<SalaryAdvance | null>(null);
+
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const [repayment, setRepayment] = useState('');
+  const [repaymentReference, setRepaymentReference] = useState('');
+  const historyAdvance = employee.salaryAdvances.find(a=>a.id===historyId);
+  const history = historyAdvance ? recoverySummary(employee,historyAdvance) : null;
+  const balance = historyAdvance ? Math.max(0,historyAdvance.amount-historyAdvance.recoveredAmount) : 0;
 
   useEffect(() => {
     setDraft(employee.salaryConfig);
   }, [employee.id, employee.salaryConfig]);
 
   const monthlyAdvDeduction = getMonthlyAdvanceDeduction(employee);
-  const totalOutstanding = getTotalOutstandingAdvance(employee);
+  const totalOutstanding = employee.salaryAdvances.reduce((n,a)=>n+Math.max(0,a.amount-a.recoveredAmount),0);
   const totalAdvanceTaken = employee.salaryAdvances.reduce((s, a) => s + a.amount, 0);
   const totalRecovered = employee.salaryAdvances.reduce((s, a) => s + a.recoveredAmount, 0);
 
@@ -83,8 +90,8 @@ export function ProfileSalaryTab({
       monthlyDeduction: monthlyDeduction > 0 ? monthlyDeduction : Math.min(amount, 5000),
       recoveredAmount: 0,
       dateTime: advDateTime,
-      approvedBy: advApprovedBy.trim() || 'raaaj',
-      transactionDetails: advTxDetails.trim() || 'Bank transfer',
+      approvedBy: advApprovedBy.trim(),
+      transactionDetails: advTxDetails.trim(),
       proofFileName: advProofName || undefined,
       proofDataUrl: advProofUrl || undefined,
       active: true,
@@ -301,7 +308,7 @@ export function ProfileSalaryTab({
                       <td className="py-3 pr-4 whitespace-nowrap">
                         <button
                           type="button"
-                          disabled={!canManageAdvances}
+                          disabled={!canManageAdvances || balance===0}
                           onClick={() => onToggleAdvance(adv.id)}
                           className={`text-[12.5px] font-medium hover:underline ${
                             adv.active && balance > 0 ? 'text-[#0b57d0]' : 'text-[#5f6368]'
@@ -313,12 +320,10 @@ export function ProfileSalaryTab({
                       <td className="py-3 text-right">
                         <button
                           type="button"
-                          disabled={!canManageAdvances}
-                          onClick={() => onDeleteAdvance(adv.id)}
-                          aria-label="Delete advance"
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#b3261e] hover:bg-[#fce8e6]"
+                          onClick={() => {setHistoryId(adv.id);setRepayment('');setRepaymentReference('');}}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[#0b57d0] hover:bg-[#e8f0fe] whitespace-nowrap"
                         >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          <History className="h-4 w-4" aria-hidden="true" /> History
                         </button>
                       </td>
                     </tr>
@@ -329,6 +334,42 @@ export function ProfileSalaryTab({
           </div>
         )}
       </section>
+
+      <ModalShell open={Boolean(historyAdvance)} onClose={()=>setHistoryId(null)} title="Advance Recovery History">
+        {historyAdvance && history && <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#f8fafd] p-3 text-sm">
+            <div>Advance<strong className="block">{formatINR(historyAdvance.amount)}</strong></div>
+            <div>Recovered<strong className="block">{formatINR(historyAdvance.recoveredAmount)}</strong></div>
+            <div>Balance<strong className="block">{formatINR(balance)}</strong></div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead><tr className="border-b"><th className="py-2">Date / Month</th><th>Recovery</th><th className="text-right">Amount</th></tr></thead>
+              <tbody>
+                {[...history.entries,...history.inferred].sort((a,b)=>b.date.localeCompare(a.date)).map(r=><tr key={r.id} className="border-b">
+                  <td className="py-3 pr-2">{r.date ? formatDateTime(r.date) : 'Not recorded'}{r.month&&<div className="text-xs text-[#5f6368]">{r.month}</div>}</td>
+                  <td>{r.kind==='payroll'?'Payroll deduction':'Manual repayment'}{r.reference&&<div className="text-xs break-all">{r.reference}</div>}
+                    {r.reversedAt?<div className="text-xs text-[#b3261e]">Reversed · {formatDateTime(r.reversedAt)}</div>:history.inferred.includes(r)?<div className="text-xs text-[#5f6368]">Matched to prior payslip</div>:null}</td>
+                  <td className={'text-right '+(r.reversedAt?'line-through text-[#5f6368]':'')}>{formatINR(r.amount)}</td>
+                </tr>)}
+                {history.unallocated>0&&<tr className="border-b"><td className="py-3">Earlier recovery</td><td>Individual deductions not recorded</td><td className="text-right">{formatINR(history.unallocated)}</td></tr>}
+              </tbody>
+            </table>
+            {!history.entries.length&&!history.inferred.length&&!history.unallocated&&<p className="py-4 text-center text-[#5f6368] text-sm">No recoveries yet.</p>}
+          </div>
+          {canManageAdvances&&balance>0&&<form onSubmit={e=>{
+            e.preventDefault();
+            if(onRecordRepayment(historyAdvance.id,{id:crypto.randomUUID(),kind:'manual',amount:Number(repayment),date:new Date().toISOString(),reference:repaymentReference.trim()})){
+              setRepayment('');setRepaymentReference('');
+            }
+          }} className="space-y-2 border-t pt-4">
+            <h4 className="font-medium">Record repayment outside payroll</h4>
+            <label className="block text-sm">Amount (₹)<input type="number" min="1" step="1" max={balance} required value={repayment} onChange={e=>setRepayment(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
+            <label className="block text-sm">Transaction reference / notes<input required value={repaymentReference} onChange={e=>setRepaymentReference(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
+            <button className="rounded-full bg-[#0b57d0] px-4 py-2 text-sm text-white" type="submit">Record repayment</button>
+          </form>}
+        </div>}
+      </ModalShell>
 
       {/* Add Advance Modal */}
       <ModalShell

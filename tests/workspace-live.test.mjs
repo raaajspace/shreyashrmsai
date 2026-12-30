@@ -32,12 +32,12 @@ test('owner API version checks, isolated employee auth, persisted submissions, r
    if(expected!==row.updatedAt)return null;row={snapshot:JSON.parse(raw),updatedAt:'v'+(++seq)};return row.updatedAt;
  }};
  const records=new Map();
- const accounts={find:async(u)=>[...records.values()].find(x=>x.username===u)||null,forEmployee:async(i)=>records.get(i)||null,save:async(a,expected)=>{if((records.get(a.employeeId)?.revision??null)!==expected||[...records.values()].some(x=>x.username===a.username&&x.employeeId!==a.employeeId))return false;records.set(a.employeeId,a);return true;}};
+ const accounts={list:async()=>[...records.values()],find:async(u)=>[...records.values()].find(x=>x.username===u)||null,forEmployee:async(i)=>records.get(i)||null,save:async(a,expected)=>{if((records.get(a.employeeId)?.revision??null)!==expected||[...records.values()].some(x=>x.username===a.username&&x.employeeId!==a.employeeId))return false;records.set(a.employeeId,a);return true;}};
  const app=express();
  // Test fixture for independently authenticated owner and limited admin; real portal cookie/auth is installed.
  installEmployeePortal(app,true,store,accounts);
  app.use('/api',express.json(),(req,res,next)=>{if(req.get('X-QA-Owner')==='yes')res.locals.adminIdentity={username:'owner',permissions:null};else if(req.get('X-QA-Role')==='yes')res.locals.adminIdentity={username:'limited',permissions:['squad.view']};else {res.status(401).json({error:'admin login required'});return;}next();});
- installScopedWorkspace(app,store,'qa');installEmployeeProvisioning(app,store,accounts);
+ installScopedWorkspace(app,store,'qa',accounts);installEmployeeProvisioning(app,store,accounts);
  const listener=app.listen(0,'127.0.0.1');await once(listener,'listening');
  const url='http://127.0.0.1:'+listener.address().port;
  const headers={'Content-Type':'application/json','X-Requested-With':'ShreyasHRMS',Origin:process.env.APP_URL};
@@ -54,7 +54,7 @@ test('owner API version checks, isolated employee auth, persisted submissions, r
    const duplicate=clone(later.data);duplicate.employees.unshift({...employee('new'),squadId:'emp-one'});
    assert.equal((await req('/api/scoped/workspace',{method:'PUT',headers:owner,body:{expectedUpdatedAt:later.updatedAt,patch:buildOwnerPatch(later.data,duplicate)}})).status,403);
    assert.equal((await req('/api/employee-accounts/emp-one',{headers:limited})).status,403);
-   const password='generated-test-password';
+   const password='a7!2';
    r=await req('/api/employee-accounts/emp-one',{method:'PUT',headers:owner,body:{username:'example.employee',password,enabled:true}});
    assert.equal(r.status,200);assert.ok(!JSON.stringify(await r.json()).includes('hash'));assert.notEqual(records.get('emp-one').hash,password);
    assert.equal((await req('/api/employee/workspace')).status,401);
@@ -69,6 +69,28 @@ test('owner API version checks, isolated employee auth, persisted submissions, r
    assert.equal(r.status,200);assert.equal(row.snapshot.data.employeeRequests[0].status,'Pending');assert.equal(row.snapshot.data.employeeRequests[0].employeeId,'emp-one');
    assert.equal((await req('/api/employee/workspace',{method:'POST',headers:employeeHeader,body:{action:'profile',fields:{phone:'new test phone'}}})).status,200);
    assert.equal(row.snapshot.data.employees[0].phone,'new test phone');assert.equal(row.snapshot.data.employees[1].phone,'old');assert.equal(row.snapshot.data.employees[0].salaryConfig.grossSalary,123);assert.equal(row.snapshot.data.posterTemplates[0].name,'Template');
+   const list=await (await req('/api/employee-accounts',{headers:owner})).json();
+   assert.deepEqual(list.accounts,[{employeeId:'emp-one',username:'example.employee',enabled:true}]);
+   assert.equal((await req('/api/employee-accounts',{headers:limited})).status,403);
+   const oldAccount=clone(records.get('emp-one'));
+   const exit=await get(),exitData=clone(exit.data);
+   Object.assign(exitData.employees[0],{status:'Exit In Progress',exitTargetStatus:'Terminated',exitReason:'test exit',exitDate:'2026-12-31',exitChecklist:[{id:'item',done:true}]});
+   assert.equal((await req('/api/scoped/workspace',{method:'PUT',headers:owner,body:{expectedUpdatedAt:exit.updatedAt,patch:buildOwnerPatch(exit.data,exitData)}})).status,200);
+   assert.equal((await req('/api/employee/workspace',{headers:employeeHeader})).status,401);
+   const exiting=await get(),restored=clone(exiting.data);restored.employees[0].status='Active';
+   assert.equal((await req('/api/scoped/workspace',{method:'PUT',headers:owner,body:{expectedUpdatedAt:exiting.updatedAt,patch:buildOwnerPatch(exiting.data,restored)}})).status,200);
+   const restoredRecord=row.snapshot.data.employees[0];
+   assert.equal(restoredRecord.exitDate,undefined);
+   assert.equal(restoredRecord.exitHistory[0].exitReason,'test exit');
+   assert.deepEqual(restoredRecord.exitHistory[0].exitChecklist,[{id:'item',done:true}]);
+   assert.equal(restoredRecord.salaryConfig.grossSalary,123);
+   assert.equal(restoredRecord.payslips[0].id,'own-slip');
+   assert.deepEqual(records.get('emp-one'),oldAccount);
+   assert.equal((await (await req('/api/employee-accounts/emp-one',{headers:owner})).json()).account.enabled,false);
+   assert.equal((await req('/api/employee/login',{method:'POST',body:{username:'example.employee',password}})).status,401);
+   assert.equal((await req('/api/employee-accounts/emp-one',{method:'PUT',headers:owner,body:{username:'example.employee',enabled:true,password:''}})).status,200);
+   assert.equal(records.get('emp-one').hash,oldAccount.hash);
+   assert.equal((await req('/api/employee/login',{method:'POST',body:{username:'example.employee',password}})).status,200);
    assert.equal((await req('/api/employee-accounts/emp-one',{method:'PUT',headers:owner,body:{username:'example.employee',enabled:false,password:''}})).status,200);
    assert.equal((await req('/api/employee/workspace',{headers:employeeHeader})).status,401);
  }finally{listener.close();await once(listener,'close');if(before===undefined)delete process.env.APP_URL;else process.env.APP_URL=before;}

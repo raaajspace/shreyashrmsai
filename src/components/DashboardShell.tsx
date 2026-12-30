@@ -1,38 +1,40 @@
+import { applyAdvanceRecovery, rollbackAdvanceRecovery, recordManualRecovery } from '../utils/advanceRecovery';
 import {DepartmentsProvider} from './DepartmentsContext';
 import {DEPARTMENTS_STORAGE_KEY,resolveDepartments,validateDepartmentUpdate,renameAssignedDepartments,renameStagedDepartments,isAssignableDepartment,type DepartmentRecord} from '../utils/departments';
 import { workspaceStorage,refreshWorkspaceExtras } from '../utils/workspaceStorage';
 import {EMPTY_SETTINGS,EMPTY_DEFAULTS,EXTRA_KEYS,readExtraFields} from '../utils/workspaceState';
 import {useHostedSync} from './useHostedSync';
 import type {HostedWorkspace} from '../utils/hostedWorkspace';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Building2, ChevronRight, Database, Lock, LogOut, Menu, Search } from 'lucide-react';
 import { AiQuickWriterDrawer } from './AiQuickWriterDrawer';
-import { AssetManagementView } from './AssetManagementView';
+const AssetManagementView=lazy(()=>import('./AssetManagementView').then(m=>({default:m.AssetManagementView})));
 import { BrandMark } from './BrandMark';
-import { ContactsView } from './ContactsView';
-import { ContentImageView } from './ContentImageView';
-import { ContentWriterView } from './ContentWriterView';
+import { ContactsView } from './EmployeeContactsView';
+const ContentImageView=lazy(()=>import('./ContentImageView').then(m=>({default:m.ContentImageView})));
+const ContentWriterView=lazy(()=>import('./ContentWriterView').then(m=>({default:m.ContentWriterView})));
 import { DraftsQueueView } from './DraftsQueueView';
-import { EmployeeProfile } from './EmployeeProfile';
+const EmployeeProfile=lazy(()=>import('./EmployeeProfile').then(m=>({default:m.EmployeeProfile})));
 import { FormalitiesView } from './FormalitiesView';
 import { GalaxyView } from './GalaxyView';
 import { holaRequest, inviteUrl, shareableInvite, type InviteVersion } from '../utils/holaApi';
 import { blankEmployee } from '../utils/roleScope';
-import { InsurancesView } from './InsurancesView';
+const InsurancesView=lazy(()=>import('./InsurancesView').then(m=>({default:m.InsurancesView})));
 import { InviteSquadModal } from './InviteSquadModal';
 import { LettersView } from './LettersView';
 import { LiveHeaderClock } from './LiveHeaderClock';
 import { ADMINS_STORAGE_KEY } from './LoginScreen';
-import { MediaManagerView } from './MediaManagerView';
+const MediaManagerView=lazy(()=>import('./MediaManagerView').then(m=>({default:m.MediaManagerView})));
 import { NotificationPanel } from './NotificationPanel';
-import { PayrollGeneratorView } from './PayrollGeneratorView';
-import { ReimbursementsView } from './ReimbursementsView';
-import { RequestsInboxView } from './RequestsInboxView';
-import { SalarySheetGeneratorView } from './SalarySheetGeneratorView';
-import { SettingsView, type SettingsTabId } from './SettingsView';
+const PayrollGeneratorView=lazy(()=>import('./PayrollGeneratorView').then(m=>({default:m.PayrollGeneratorView})));
+const ReimbursementsView=lazy(()=>import('./ReimbursementsView').then(m=>({default:m.ReimbursementsView})));
+const RequestsInboxView=lazy(()=>import('./RequestsInboxView').then(m=>({default:m.RequestsInboxView})));
+const SalarySheetGeneratorView=lazy(()=>import('./SalarySheetGeneratorView').then(m=>({default:m.SalarySheetGeneratorView})));
+import type { SettingsTabId } from './SettingsView';
+const SettingsView=lazy(()=>import('./SettingsView').then(m=>({default:m.SettingsView})));
 import { Sidebar } from './Sidebar';
-import { SpecialDaysView } from './SpecialDaysView';
+const SpecialDaysView=lazy(()=>import('./SpecialDaysView').then(m=>({default:m.SpecialDaysView})));
 import { SquadDirectory, type ExitActionPayload } from './SquadDirectory';
 import { TrashView, type TrashedEmployeeEntry } from './TrashView';
 import { UniversalSearchModal } from './UniversalSearchModal';
@@ -417,76 +419,76 @@ export function DashboardShell({
   onSignOut,
   hosted,
 }: DashboardShellProps) {
-  const [employees, setEmployees] = useState<Employee[]>(() => loadEmployees());
-  const [invites, setInvites] = useState<InviteRecord[]>(() => loadInvites());
-  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
-  const [festivals, setFestivals] = useState<Festival[]>(() => loadFestivals());
-  const [reminders, setReminders] = useState<AdminReminder[]>(() => loadReminders());
-  const [readNotifIds, setReadNotifIds] = useState<string[]>(() => loadReadNotifs());
+  const [employees, setEmployees] = useState<Employee[]>(() => hosted.data.employees);
+  const [invites, setInvites] = useState<InviteRecord[]>(() => hosted.data.invites);
+  const [settings, setSettings] = useState<AppSettings>(() => hosted.data.settings);
+  const [festivals, setFestivals] = useState<Festival[]>(() => hosted.data.festivals);
+  const [reminders, setReminders] = useState<AdminReminder[]>(() => hosted.data.reminders);
+  const [readNotifIds, setReadNotifIds] = useState<string[]>(() => hosted.data.readNotifIds);
   const [entities, setEntities] = useState<EntityRecord[]>(() =>
-    loadJsonArray(ENTITIES_STORAGE_KEY, () => [])
+    hosted.data.entities
   );
-  const [departments,setDepartments]=useState<DepartmentRecord[]>(()=>loadJsonArray(DEPARTMENTS_STORAGE_KEY,()=>resolveDepartments(undefined,employees)));
+  const [departments,setDepartments]=useState<DepartmentRecord[]>(()=>hosted.data.departments);
   const [admins, setAdmins] = useState<AdminUser[]>(() =>
     loadJsonArray(ADMINS_STORAGE_KEY, () => [])
   );
   const [workspaceLogs, setWorkspaceLogs] = useState<WorkspaceLogEntry[]>(() =>
-    loadJsonArray(WORKSPACE_LOGS_STORAGE_KEY, () => [])
+    hosted.data.workspaceLogs
   );
   const [internalNotes, setInternalNotes] = useState<InternalHrNote[]>(() =>
-    loadJsonArray(INTERNAL_NOTES_STORAGE_KEY, () => [])
+    hosted.data.internalNotes
   );
   const [ktItems, setKtItems] = useState<HrKtItem[]>(() =>
-    loadJsonArray(HR_KT_STORAGE_KEY, () => [])
+    hosted.data.ktItems
   );
   const [workspaceDefaults, setWorkspaceDefaults] = useState<WorkspaceDefaults>(() =>
-    loadWorkspaceDefaults()
+    hosted.data.workspaceDefaults
   );
   const [payslipTemplate, setPayslipTemplate] = useState<PayslipTemplateConfig>(() =>
-    loadPayslipTemplate()
+    hosted.data.payslipTemplate
   );
   const [payrollRuns, setPayrollRuns] = useState<PayrollRunRecord[]>(() =>
-    loadJsonArray(PAYROLL_RUNS_STORAGE_KEY, () => [])
+    hosted.data.payrollRuns
   );
   const [sharedPayrollDrafts, setSharedPayrollDrafts] = useState<Record<string, PayrollDraftRow>>(
-    () => loadPayrollDrafts()
+    () => hosted.data.sharedPayrollDrafts
   );
   const [salarySheetSeed, setSalarySheetSeed] = useState<{
     entityName?: string;
     monthValue?: string;
   }>({});
   const [letterTemplates, setLetterTemplates] = useState<LetterTemplate[]>(() =>
-    loadJsonArray(LETTERS_STORAGE_KEY, () => [])
+    hosted.data.letterTemplates
   );
   const [stagedImports, setStagedImports] = useState<StagedImportRow[]>(() =>
-    loadJsonArray(BULK_IMPORT_STORAGE_KEY, () => [])
+    hosted.data.stagedImports
   );
   const [posterTemplates, setPosterTemplates] = useState<PosterTemplate[]>(() =>
-    loadJsonArray(POSTER_TEMPLATES_STORAGE_KEY, () => [])
+    hosted.data.posterTemplates
   );
   const [generatedPosters, setGeneratedPosters] = useState<GeneratedPosterRecord[]>(() =>
-    loadJsonArray(GENERATED_POSTERS_STORAGE_KEY, () => [])
+    hosted.data.generatedPosters
   );
   const [contacts, setContacts] = useState<ContactRecord[]>(() =>
-    loadJsonArray(CONTACTS_STORAGE_KEY, () => [])
+    hosted.data.contacts
   );
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>(() =>
-    loadCustomFields()
+    hosted.data.customFields
   );
   const [customFieldValues, setCustomFieldValues] = useState<CustomFieldValuesMap>(() =>
-    loadCustomFieldValues()
+    hosted.data.customFieldValues
   );
   const [managedAssets, setManagedAssets] = useState<ManagedAsset[]>(() =>
-    loadJsonArray(ASSETS_STORAGE_KEY, () => [])
+    hosted.data.managedAssets
   );
   const [reimbursements, setReimbursements] = useState<ReimbursementRecord[]>(() =>
-    loadJsonArray(REIMBURSEMENTS_STORAGE_KEY, () => [])
+    hosted.data.reimbursements
   );
   const [employeeRequests, setEmployeeRequests] = useState<EmployeeRequestRecord[]>(() =>
-    loadJsonArray(EMPLOYEE_REQUESTS_STORAGE_KEY, () => [])
+    hosted.data.employeeRequests
   );
   const [trashedEmployees, setTrashedEmployees] = useState<TrashedEmployeeEntry[]>(() =>
-    loadJsonArray('shreyas_hrms_trash_v1', () => [])
+    hosted.data.trashedEmployees
   );
   const [universalSearchOpen, setUniversalSearchOpen] = useState(false);
   const [selectedCompanyFilter, setSelectedCompanyFilter] = useState<string>(() => {
@@ -1178,20 +1180,12 @@ export function DashboardShell({
         if (emp.id !== payload.employeeId) return emp;
 
         if (payload.targetStatus === 'Active') {
+          if (!['Exit In Progress','Resigned','Terminated'].includes(emp.status)) return emp;
           return {
             ...emp,
             status: 'Active',
-            exitTargetStatus: undefined,
-            exitDecisionDate: undefined,
-            exitDate: undefined,
-            exitReason: undefined,
-            exitNotes: undefined,
-            activityLogs: appendLog(
-              emp,
-              'Restored to Active Squad',
-              'Status',
-              payload.reason
-            ),
+            exitTargetStatus:undefined,exitDecisionDate:undefined,exitDate:undefined,exitReason:undefined,exitNotes:undefined,exitLetterFileName:undefined,exitLetterDataUrl:undefined,
+            activityLogs: appendLog(emp,'Restored to Active Squad','Status',payload.reason || 'Exit cancelled; previous exit details retained.'),
           };
         }
 
@@ -1250,6 +1244,14 @@ export function DashboardShell({
     }
   };
 
+  const restoreEmployee = (employeeId:string) => {
+    if (!hasPermission(permissions,'squad.exitInitiate')) return;
+    const emp=employees.find(e=>e.id===employeeId);
+    if(!emp||!['Exit In Progress','Resigned','Terminated'].includes(emp.status))return;
+    if(!window.confirm('Restore '+getFullName(emp)+' to Active Squad? Exit history and all existing records will be retained. Portal access must be enabled separately.'))return;
+    const today=new Date().toISOString().slice(0,10);
+    handleStatusChange({employeeId,targetStatus:'Active',decisionDate:today,effectiveDate:today,reason:'Exit cancelled / employee restored',notes:''});
+  };
   const handleToggleChecklistItem = (
     employeeId: string,
     kind: 'entry' | 'exit',
@@ -1407,7 +1409,7 @@ export function DashboardShell({
     setEmployees((prev) =>
       prev.map((emp) => {
         if (emp.id !== employeeId) return emp;
-        const next: SalaryAdvance = { ...advance, id: `adv-${Date.now()}` };
+        const next: SalaryAdvance = { ...advance, id: `adv-${crypto.randomUUID()}` };
         return {
           ...emp,
           salaryAdvances: [next, ...emp.salaryAdvances],
@@ -1437,23 +1439,16 @@ export function DashboardShell({
     );
   };
 
-  const handleDeleteAdvance = (employeeId: string, advanceId: string) => {
-    setEmployees((prev) =>
-      prev.map((emp) =>
-        emp.id !== employeeId
-          ? emp
-          : {
-              ...emp,
-              salaryAdvances: emp.salaryAdvances.filter((a) => a.id !== advanceId),
-              activityLogs: appendLog(
-                emp,
-                'Salary Advance Deleted',
-                'Salary Advances',
-                'Removed advance record.'
-              ),
-            }
-      )
-    );
+  const handleRecordAdvanceRepayment = (employeeId: string, advanceId: string, entry: import('../types/employee').AdvanceRecoveryEntry) => {
+    const emp = employees.find(e=>e.id===employeeId);
+    const advance = emp?.salaryAdvances.find(a=>a.id===advanceId);
+    if(!emp || !advance) return false;
+    try { recordManualRecovery(advance,entry); } catch(e) { window.alert((e as Error).message);return false; }
+    setEmployees(prev=>prev.map(e=>e.id!==employeeId?e:{...e,
+      salaryAdvances:e.salaryAdvances.map(a=>a.id===advanceId?recordManualRecovery(a,entry):a),
+      activityLogs:appendLog(e,'Advance repayment recorded','Salary Advances',`₹${entry.amount} · ${entry.reference}`)
+    }));
+    return true;
   };
 
   const handleGeneratePayslip = (employeeId: string, monthLabel: string) => {
@@ -1513,46 +1508,17 @@ export function DashboardShell({
     );
   };
 
-  const applyAdvanceRecovery = (emp: Employee, payslip: PayslipRecord) => {
-    if (payslip.advanceSkipped || payslip.advanceDeduction <= 0) return emp.salaryAdvances;
-    let remainingToRecover = payslip.advanceDeduction;
-    return emp.salaryAdvances.map((adv) => {
-      if (!adv.active || remainingToRecover <= 0) return adv;
-      const balance = Math.max(0, adv.amount - adv.recoveredAmount);
-      const take = Math.min(remainingToRecover, balance);
-      remainingToRecover -= take;
-      return {
-        ...adv,
-        recoveredAmount: adv.recoveredAmount + take,
-        active: balance - take > 0,
-      };
-    });
-  };
-
-  const rollbackAdvanceRecovery = (emp: Employee, payslip: PayslipRecord) => {
-    if (payslip.advanceSkipped || payslip.advanceDeduction <= 0) return emp.salaryAdvances;
-    let remainingToRestore = payslip.advanceDeduction;
-    return emp.salaryAdvances.map((adv) => {
-      if (remainingToRestore <= 0 || adv.recoveredAmount <= 0) return adv;
-      const restore = Math.min(remainingToRestore, adv.recoveredAmount);
-      remainingToRestore -= restore;
-      const nextRecovered = Math.max(0, adv.recoveredAmount - restore);
-      return {
-        ...adv,
-        recoveredAmount: nextRecovered,
-        active: adv.amount - nextRecovered > 0,
-      };
-    });
-  };
-
   const handlePushSinglePayslip = (employeeId: string, payslip: PayslipRecord) => {
+    const employee = employees.find(e=>e.id===employeeId);
+    if (!employee || employee.payslips.some(p=>p.id===payslip.id)) return;
+    try { applyAdvanceRecovery(employee,payslip); } catch(e){window.alert((e as Error).message);return;}
     const normalizedPayslip: PayslipRecord = {
       ...payslip,
       status: payslip.status || 'Pending',
     };
     setEmployees((prev) =>
       prev.map((emp) => {
-        if (emp.id !== employeeId) return emp;
+        if (emp.id !== employeeId || emp.payslips.some(p=>p.id===normalizedPayslip.id)) return emp;
         if (
           !normalizedPayslip.isFinalSettlement &&
           !normalizedPayslip.correctsPayslipId &&
@@ -1601,6 +1567,8 @@ export function DashboardShell({
     const runEntries: PayrollRunRecord['entries'] = [];
     for (const item of payload.entries) {
       const emp = empById.get(item.employeeId);
+      if(!emp || entryMap.has(item.employeeId) || emp.payslips.some(p=>p.id===item.payslip.id)) continue;
+      try { applyAdvanceRecovery(emp,item.payslip); } catch(e){window.alert((e as Error).message);return null;}
       if (
         emp &&
         !item.payslip.isFinalSettlement &&
@@ -1640,7 +1608,7 @@ export function DashboardShell({
     setEmployees((prev) =>
       prev.map((emp) => {
         const ps = entryMap.get(emp.id);
-        if (!ps) return emp;
+        if (!ps || emp.payslips.some(p=>p.id===ps.id)) return emp;
         return {
           ...emp,
           payslips: [ps, ...emp.payslips],
@@ -1859,6 +1827,17 @@ export function DashboardShell({
       return;
     }
 
+    try {
+      for(const emp of employees){
+        let advances=emp.salaryAdvances;
+        let slips=emp.payslips;
+        for(const ps of emp.payslips.filter(p=>p.runId===runId&&p.status!=='Reversed')){
+          advances=rollbackAdvanceRecovery({...emp,salaryAdvances:advances,payslips:slips},ps,now);
+          slips=slips.map(p=>p.id===ps.id?{...p,status:'Reversed'}:p);
+        }
+      }
+    }catch(e){window.alert((e as Error).message);return;}
+
     setPayrollRuns((prev) =>
       prev.map((run) =>
         run.id !== runId
@@ -1880,8 +1859,10 @@ export function DashboardShell({
         const affected = emp.payslips.filter((p) => p.runId === runId && p.status !== 'Reversed');
         if (affected.length === 0) return emp;
         let nextAdvances = emp.salaryAdvances;
+        let slips=emp.payslips;
         for (const ps of affected) {
-          nextAdvances = rollbackAdvanceRecovery({ ...emp, salaryAdvances: nextAdvances }, ps);
+          nextAdvances = rollbackAdvanceRecovery({ ...emp, salaryAdvances: nextAdvances, payslips:slips }, ps, now);
+          slips=slips.map(p=>p.id===ps.id?{...p,status:'Reversed'}:p);
         }
         return {
           ...emp,
@@ -2684,7 +2665,7 @@ export function DashboardShell({
   // Scoped roles may use AI but only the configuration-owning role can write model settings.
   if(permissions!==null&&!permissions.includes('settings.checklists'))current.data.aiConfigs=hosted.data.aiConfigs;
   const sync=useHostedSync(hosted,current.data,data=>applyWorkspaceSnapshot({...current,data}),permissions);
-  const safeSignOut=async()=>{if(await sync.flush()||window.confirm('Some changes are not saved to MySQL. Cancel to keep this tab open and retry, or sign out and discard them.'))onSignOut();};
+  const safeSignOut=async()=>{if(await sync.flush()||window.confirm('Some changes are not saved. Cancel to keep this tab open and retry, or sign out and discard them.'))onSignOut();};
   const downloadPending=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(buildWorkspaceSnapshot(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='HRMS-pending-workspace.json';a.click();URL.revokeObjectURL(url);};
 
   return (
@@ -2878,14 +2859,12 @@ export function DashboardShell({
           </div>
         </header>
 
-        <div className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b bg-[#f5f8fd] px-4 py-2 text-sm print:hidden">
-          <span role="status" className={sync.status==='synced'?'text-[#137333] font-medium':'font-medium text-[#8a5300]'}>{sync.status==='synced'?'MySQL · Up to date':sync.status==='saving'?'MySQL · Saving…':sync.status==='pending'?'MySQL · Changes pending':sync.status==='conflict'?'MySQL · Edit conflict':'MySQL · Unable to sync'}</span>
-          {sync.lastSaved&&<span className="text-xs text-[#5f6368]">Last saved {new Date(sync.lastSaved).toLocaleTimeString()}</span>}
-          {sync.message&&<span role="alert" className="text-[#b3261e]">{sync.message}</span>}
-          {sync.status==='offline'&&<button onClick={sync.retry} className="rounded-full border bg-white px-3 py-1">Retry now</button>}
-          {(sync.status==='offline'||sync.status==='conflict')&&<button onClick={downloadPending} className="rounded-full border bg-white px-3 py-1">Export pending changes</button>}
-          {sync.status==='conflict'&&<button onClick={()=>{if(confirm('Load the latest MySQL records and discard unsaved edits in this tab? Export your pending changes first.'))void sync.discardPending();}} className="rounded-full border bg-white px-3 py-1">Load latest version</button>}
-        </div>
+        {(sync.status==='offline'||sync.status==='conflict')&&<div role="alert" className="flex flex-wrap items-center gap-3 border-b border-[#f2d3cd] bg-[#fff6f4] px-4 py-2 text-sm print:hidden">
+          <span className="text-[#b3261e]">{sync.status==='conflict'?'Another session changed the same record. Your edits are still in this tab.':'Unable to save or refresh records. Your edits are still in this tab.'}</span>
+          {sync.status==='offline'&&<button onClick={sync.retry} className="rounded-full border bg-white px-3 py-1">Retry</button>}
+          <button onClick={downloadPending} className="rounded-full border bg-white px-3 py-1">Export pending changes</button>
+          {sync.status==='conflict'&&<button onClick={()=>{if(confirm('Load the latest records and discard unsaved edits in this tab? Export your pending changes first.'))void sync.discardPending();}} className="rounded-full border bg-white px-3 py-1">Load latest version</button>}
+        </div>}
         <div className="flex min-h-[calc(100vh-4rem)] w-full flex-1">
           <div className="print:hidden">
             <Sidebar
@@ -2930,6 +2909,7 @@ export function DashboardShell({
                 </div>
               )}
 
+              <Suspense fallback={<div role="status" aria-label="Loading" className="space-y-4 animate-pulse"><div className="h-8 w-56 rounded bg-[#e8ecf1]"/><div className="h-40 rounded-2xl bg-[#f0f4f9]"/><div className="h-40 rounded-2xl bg-[#f0f4f9]"/></div>}>
               <AnimatePresence mode="wait">
                 {selectedEmployee ? (
                   <motion.div
@@ -2942,6 +2922,8 @@ export function DashboardShell({
                     <EmployeeProfile
                       permissions={permissions}
                       employee={selectedEmployee}
+                      pocCandidates={employees}
+                      onRestore={hasPermission(permissions,'squad.exitInitiate') ? ()=>restoreEmployee(selectedEmployee.id):undefined}
                       entities={entities}
                       payslipTemplate={payslipTemplate}
                       assetTypes={settings.assetTypes}
@@ -2955,7 +2937,7 @@ export function DashboardShell({
                       onSaveSalaryConfig={handleSaveSalaryConfig}
                       onAddAdvance={handleAddAdvance}
                       onToggleAdvance={handleToggleAdvance}
-                      onDeleteAdvance={handleDeleteAdvance}
+                      onRecordAdvanceRepayment={handleRecordAdvanceRepayment}
                       onGeneratePayslip={handleGeneratePayslip}
                       onSaveInsurance={handleSaveInsurance}
                       onAddNote={handleAddNote}
@@ -3066,6 +3048,8 @@ export function DashboardShell({
                       initialType={directorySeedFilter.type}
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
                       onOpenInviteModal={() => {if(hasPermission(permissions,'squad.invite'))setInviteModalOpen(true);}}
+                      showPortalStatus={permissions===null}
+                      canChangeStatus={hasPermission(permissions,'squad.exitInitiate')}
                       onStatusChange={payload=>{if(hasPermission(permissions,'squad.exitInitiate'))handleStatusChange(payload);else window.alert('Your role cannot change employment status.');}}
                       onDeleteEmployee={permissions!==null?undefined:handleDeleteEmployee}
                     />
@@ -3100,6 +3084,7 @@ export function DashboardShell({
                       onReturnAssetForExit={handleReturnAssetForExit}
                       onToggleChecklistItem={handleToggleChecklistItem}
                       onCompleteExitToPastSquad={handleCompleteExitToPastSquad}
+                      onRestore={hasPermission(permissions,'squad.exitInitiate')?restoreEmployee:undefined}
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
                     />
                   </motion.div>
@@ -3480,55 +3465,7 @@ export function DashboardShell({
                     exit={{ opacity: 0, y: -6 }}
                     transition={{ duration: 0.2 }}
                   >
-                    <ContactsView
-                      contacts={contacts}
-                      canManage={
-                        hasPermission(permissions, 'contacts.manage') ||
-                        hasPermission(permissions, 'squad.invite')
-                      }
-                      onAddContact={(data) => {
-                        const now = new Date().toISOString();
-                        const created: ContactRecord = {
-                          ...data,
-                          id: `cnt-${Date.now()}`,
-                          createdBy: displayName,
-                          createdAt: now,
-                          updatedAt: now,
-                        };
-                        setContacts((prev) => [created, ...prev]);
-                        appendWorkspaceLog(
-                          'Contacts',
-                          'Contact Added',
-                          `${created.name} (${created.category}) — ${created.personalPhone}`
-                        );
-                        return created.id;
-                      }}
-                      onUpdateContact={(id, patch) => {
-                        setContacts((prev) =>
-                          prev.map((c) =>
-                            c.id === id
-                              ? {
-                                  ...c,
-                                  ...patch,
-                                  updatedAt: new Date().toISOString(),
-                                }
-                              : c
-                          )
-                        );
-                        appendWorkspaceLog(
-                          'Contacts',
-                          'Contact Updated',
-                          `${patch.name} (${patch.category})`
-                        );
-                      }}
-                      onDeleteContact={(id) => {
-                        const target = contacts.find((c) => c.id === id);
-                        setContacts((prev) => prev.filter((c) => c.id !== id));
-                        if (target) {
-                          appendWorkspaceLog('Contacts', 'Contact Deleted', target.name);
-                        }
-                      }}
-                    />
+                    <ContactsView employees={scopedEmployees} canViewPersonal={hasPermission(permissions,'profile.viewPersonal')||hasPermission(permissions,'profile.editPersonal')} canExport={hasPermission(permissions,'squad.export')} />
                   </motion.div>
                 ) : activeViewId === 'settings' ? (
                   <motion.div
@@ -3582,6 +3519,7 @@ export function DashboardShell({
                       onUpdateKt={handleUpdateKt}
                       onDeleteKt={handleDeleteKt}
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
+                      syncStatus={sync.status} syncLastSaved={sync.lastSaved} syncMessage={sync.message}
                       dbSyncPrefs={dbSyncPrefs}
                       dbRecordCounts={{
                         employees: employees.length,
@@ -3632,6 +3570,7 @@ export function DashboardShell({
                   </motion.div>
                 )}
               </AnimatePresence>
+              </Suspense>
             </div>
           </main>
         </div>
@@ -3649,7 +3588,7 @@ export function DashboardShell({
           open={universalSearchOpen}
           onClose={() => setUniversalSearchOpen(false)}
           employees={scopedEmployees}
-          contacts={contacts}
+          contacts={[]}
           entities={scopedEntities}
           letters={scopedLetters}
           festivals={festivals}

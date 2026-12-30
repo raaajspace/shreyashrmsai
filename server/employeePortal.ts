@@ -36,6 +36,7 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
  const allowed=(req:Request)=>req.get('X-Requested-With')==='ShreyasHRMS'&&(!req.get('Origin')||req.get('Origin')===origin)&&(!req.get('Sec-Fetch-Site')||['same-origin','none'].includes(req.get('Sec-Fetch-Site')!));
  const fail=(res:Response,status:number,error:string)=>res.status(status).json({error});
  const active=(d:Data,id:string)=>arr(d.employees).find(e=>e.id===id&&e.status==='Active');
+ const usable=(a:EmployeeAccount,e:Data)=>a.enabled&&a.revision!==e.portalBlockedRevision;
  const identity=(a:EmployeeAccount,e:Data)=>({kind:'employee',username:a.username,employeeId:a.employeeId,displayName:name(e)});
  const authenticate=async(req:Request)=>{
    const k=sessionKey(req),s=sessions.get(k);
@@ -43,13 +44,13 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
    const a=await accounts?.forEmployee(s.account.employeeId);
    if(!a?.enabled||a.revision!==s.account.revision||sessions.get(k)!==s){sessions.delete(k);return null;}
    const row=await store?.read(),data=(row?.snapshot.data||{}) as Data,e=active(data,a.employeeId);
-   if(!row||!e){sessions.delete(k);return null;}
+   if(!row||!e||!usable(a,e)){sessions.delete(k);return null;}
    return {a,row,data,e};
  };
  const attempts=new Map<string,{count:number;until:number}>();
  let busy=false,global={count:0,until:0};
  app.use('/api/employee',(req,res,next)=>{
-   if(!origin||!store||!accounts){fail(res,503,'Employee portal requires configured MySQL and APP_URL.');return;}
+   if(!origin||!store||!accounts){fail(res,503,'Employee portal is unavailable. Contact HR.');return;}
    if(!['GET','HEAD'].includes(req.method)&&!allowed(req)){fail(res,403,'Invalid request origin.');return;}
    next();
  });
@@ -59,7 +60,7 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
    if(global.until<=now)global={count:0,until:now+15*60000};
    const counter=attempts.get(u)||{count:0,until:now+15*60000};
    if(busy||counter.count>=5||global.count>=100){fail(res,429,'Too many sign-in attempts. Try again later.');return;}
-   if(!USER.test(u)||typeof p!=='string'||p.length<12||p.length>128){fail(res,401,'Invalid credentials.');return;}
+   if(!USER.test(u)||typeof p!=='string'||p.length<4||p.length>128){fail(res,401,'Invalid credentials.');return;}
    busy=true;
    try{
      const a=await accounts!.find(u);
@@ -67,7 +68,7 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
      const h=await hash(p,good?Buffer.from(a!.salt,'hex'):Buffer.alloc(32));
      const row=good&&timingSafeEqual(h,Buffer.from(a!.hash,'hex'))?await store!.read():null;
      const e=row&&active(row.snapshot.data as Data,a!.employeeId);
-     if(!e||!a){counter.count++;global.count++;if(attempts.size<5000||attempts.has(u))attempts.set(u,counter);fail(res,401,'Invalid credentials.');return;}
+     if(!e||!a||!usable(a,e)){counter.count++;global.count++;if(attempts.size<5000||attempts.has(u))attempts.set(u,counter);fail(res,401,'Invalid credentials.');return;}
      attempts.delete(u);sessions.delete(sessionKey(req));for(const [k,s] of sessions)if(s.expires<=now)sessions.delete(k);
      if(sessions.size>=512)sessions.delete(sessions.keys().next().value!);
      const t=token();sessions.set(key(t),{account:a,expires:now+TTL});res.cookie(cookie,t,{...opts,maxAge:TTL});res.json({session:identity(a,e)});
@@ -135,18 +136,28 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
 export function installEmployeeProvisioning(app:Express,store:Store,accounts:EmployeeAccounts|null){
  // Provisioning can impersonate an employee and reveal their payroll, so reserve it for the owner.
  const guard=(res:Response)=>res.locals.adminIdentity?.permissions===null;
+ app.get('/api/employee-accounts',async(req,res)=>{
+   if(!guard(res)){res.status(403).json({error:'Permission required.'});return;}
+   try{
+     if(!store||!accounts)throw Error();
+     const row=await store.read(),employees=arr((row?.snapshot.data as Data)?.employees).filter(e=>e.status==='Active');
+     const byId=new Map(employees.map(e=>[e.id,e]));
+     const records=await accounts.list();
+     res.json({accounts:records.filter(a=>byId.has(a.employeeId)).map(a=>({employeeId:a.employeeId,username:a.username,enabled:a.enabled&&a.revision!==byId.get(a.employeeId)?.portalBlockedRevision}))});
+   }catch{res.status(503).json({error:'Unable to load portal access.'});}
+ });
  app.get('/api/employee-accounts/:id',async(req,res)=>{
    if(!guard(res)){res.status(403).json({error:'Permission required.'});return;}
-   try{if(!store||!accounts)throw Error();const row=await store.read(),e=arr((row?.snapshot.data as Data)?.employees).find(e=>e.id===req.params.id&&e.status==='Active');if(!e){res.status(404).json({error:'Publish and save this active employee first.'});return;}const a=await accounts.forEmployee(e.id);res.json({account:a?pick(a,['username','enabled']):null});}catch{res.status(503).json({error:'Employee accounts unavailable.'});}
+   try{if(!store||!accounts)throw Error();const row=await store.read(),e=arr((row?.snapshot.data as Data)?.employees).find(e=>e.id===req.params.id&&e.status==='Active');if(!e){res.status(404).json({error:'This employee must be active before enabling portal access.'});return;}const a=await accounts.forEmployee(e.id);res.json({account:a?{username:a.username,enabled:a.enabled&&a.revision!==e.portalBlockedRevision}:null});}catch{res.status(503).json({error:'Employee accounts unavailable.'});}
  });
  app.put('/api/employee-accounts/:id',async(req,res)=>{
    if(!guard(res)){res.status(403).json({error:'Permission required.'});return;}
    try{
      if(!store||!accounts)throw Error();
      const row=await store.read(),e=arr((row?.snapshot.data as Data)?.employees).find(e=>e.id===req.params.id&&e.status==='Active');
-     if(!e){res.status(404).json({error:'Publish and save this active employee first.'});return;}
+     if(!e){res.status(404).json({error:'This employee must be active before enabling portal access.'});return;}
      const old=await accounts.forEmployee(e.id),username=typeof req.body?.username==='string'?req.body.username.trim().toLowerCase():'',password=req.body?.password??'',enabled=req.body?.enabled;
-     if(!USER.test(username)||typeof enabled!=='boolean'||typeof password!=='string'||(!old||password)&& (password.length<12||password.length>128)){res.status(400).json({error:'Use a unique username and a password of 12–128 characters for new accounts or resets.'});return;}
+     if(!USER.test(username)||typeof enabled!=='boolean'||typeof password!=='string'||(!old||password)&& (password.length<4||password.length>128)){res.status(400).json({error:'Use a unique username and a password of 4–128 characters for new accounts or resets.'});return;}
      const salt=password?token():old!.salt,h=password?(await hash(password,Buffer.from(salt,'hex'))).toString('hex'):old!.hash;
      const account={employeeId:e.id,username,salt,hash:h,enabled,revision:token()};
      if(!await accounts.save(account,old?.revision??null)){res.status(409).json({error:'Username already in use or account changed. Reload and retry.'});return;}

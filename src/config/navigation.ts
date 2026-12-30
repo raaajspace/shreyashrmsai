@@ -196,7 +196,7 @@ export const NAV_ITEMS: NavItem[] = [
     id: 'contacts',
     label: 'Contacts',
     icon: BookUser,
-    description: 'Central directory of key contacts with mandatory name, email ID, and personal number.',
+    description: 'Published Squad member contact directory.',
   },
 ];
 

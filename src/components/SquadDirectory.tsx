@@ -1,3 +1,4 @@
+import {listEmployeeAccounts, type Account} from '../utils/employeePortalApi';
 import {useDepartments} from './DepartmentsContext';
 import {departmentFilterNames} from '../utils/departments';
 import { useEffect, useMemo, useState } from 'react';
@@ -60,6 +61,8 @@ export interface SquadDirectoryProps {
   initialType?: EmploymentType | 'ALL';
   onOpenProfile: (employeeId: string) => void;
   onOpenInviteModal: () => void;
+  canChangeStatus?:boolean;
+  showPortalStatus?:boolean;
   onStatusChange: (payload: ExitActionPayload) => void;
   onDeleteEmployee?: (employeeId: string) => void;
 }
@@ -82,10 +85,29 @@ export function SquadDirectory({
   initialType = 'ALL',
   onOpenProfile,
   onOpenInviteModal,
+  canChangeStatus=true,
+  showPortalStatus=false,
   onStatusChange,
   onDeleteEmployee,
 }: SquadDirectoryProps) {
   const {departments,entities}=useDepartments();
+  const [accounts,setAccounts]=useState<Map<string,Account>|null>(null);
+  useEffect(()=>{
+    if(!showPortalStatus || mode==='past')return;
+    let active=true,loading=false;
+    const reload=async()=>{if(loading)return;loading=true;try{const result=await listEmployeeAccounts();if(active)setAccounts(new Map(result.accounts.map(a=>[a.employeeId,a])));}catch{if(active)setAccounts(null);}finally{loading=false;}};
+    const refresh=()=>{if(document.visibilityState==='visible')void reload();};
+    void reload();const timer=window.setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+    return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+  },[showPortalStatus,mode]);
+  const portalBadge=(emp:Employee)=>{
+    if(!showPortalStatus||emp.status!=='Active'||!accounts)return null;
+    const account=accounts.get(emp.id);
+    return <span className={'mt-1 block text-xs '+(account?.enabled?'text-[#188038]':'text-[#5f6368]')}>
+      {account?.enabled?'Portal enabled':account?'Portal disabled':'Portal not configured'}
+    </span>;
+  };
   const [viewMode, setViewMode] = useState<'card' | 'list'>('card');
   const [search, setSearch] = useState('');
   const [entityFilter, setEntityFilter] = useState<EntityName | 'ALL'>(initialEntity);
@@ -463,6 +485,7 @@ export function SquadDirectory({
                   <p className="truncate text-[12px] text-[#70757a]">
                     {emp.department} · {emp.entity}
                   </p>
+                  {portalBadge(emp)}
                 </div>
 
                 <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#f0f2f5] pt-3 text-[12px] text-[#444746]">
@@ -522,7 +545,7 @@ export function SquadDirectory({
                     <>
                       <button
                         type="button"
-                        onClick={() => openStatusModal(emp, 'Resigned')}
+                        disabled={!canChangeStatus} onClick={() => openStatusModal(emp, 'Resigned')}
                         className="inline-flex items-center gap-1 text-[12px] font-medium text-[#5f6368] transition-colors hover:text-[#1f1f1f] whitespace-nowrap"
                       >
                         <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -530,7 +553,7 @@ export function SquadDirectory({
                       </button>
                       <button
                         type="button"
-                        onClick={() => openStatusModal(emp, 'Terminated')}
+                        disabled={!canChangeStatus} onClick={() => openStatusModal(emp, 'Terminated')}
                         className="inline-flex items-center gap-1 text-[12px] font-medium text-[#b3261e] transition-colors hover:underline whitespace-nowrap"
                       >
                         <UserX className="h-3.5 w-3.5" aria-hidden="true" />
@@ -553,7 +576,7 @@ export function SquadDirectory({
                     <>
                       <button
                         type="button"
-                        onClick={() => openStatusModal(emp, 'Active')}
+                        disabled={!canChangeStatus} onClick={() => openStatusModal(emp, 'Active')}
                         className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#0b57d0] transition-colors hover:underline whitespace-nowrap"
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -625,6 +648,7 @@ export function SquadDirectory({
                             <span className="font-medium text-[#444746]">· {getFullName(emp)}</span>
                           </p>
                           <p className="text-[12px] text-[#5f6368]">{emp.email}</p>
+                          {portalBadge(emp)}
                         </div>
                       </button>
                     </td>
@@ -672,7 +696,7 @@ export function SquadDirectory({
                             <button
                               type="button"
                               title="Mark as Resigned"
-                              onClick={() => openStatusModal(emp, 'Resigned')}
+                              disabled={!canChangeStatus} onClick={() => openStatusModal(emp, 'Resigned')}
                               className="flex h-8 w-8 items-center justify-center rounded-full text-[#5f6368] hover:bg-[#eaedf2] hover:text-[#1f1f1f]"
                             >
                               <UserMinus className="h-4 w-4" aria-hidden="true" />
@@ -680,7 +704,7 @@ export function SquadDirectory({
                             <button
                               type="button"
                               title="Terminate"
-                              onClick={() => openStatusModal(emp, 'Terminated')}
+                              disabled={!canChangeStatus} onClick={() => openStatusModal(emp, 'Terminated')}
                               className="flex h-8 w-8 items-center justify-center rounded-full text-[#b3261e] hover:bg-[#fce8e6]"
                             >
                               <UserX className="h-4 w-4" aria-hidden="true" />
@@ -690,7 +714,7 @@ export function SquadDirectory({
                           <button
                             type="button"
                             title="Restore to Active Squad"
-                            onClick={() => openStatusModal(emp, 'Active')}
+                            disabled={!canChangeStatus} onClick={() => openStatusModal(emp, 'Active')}
                             className="flex h-8 w-8 items-center justify-center rounded-full text-[#0b57d0] hover:bg-[#e8f0fe]"
                           >
                             <RotateCcw className="h-4 w-4" aria-hidden="true" />

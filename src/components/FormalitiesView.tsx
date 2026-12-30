@@ -25,6 +25,7 @@ interface FormalitiesViewProps {
   ) => void;
   onCompleteExitToPastSquad: (employeeId: string) => void;
   onOpenProfile: (employeeId: string) => void;
+  onRestore?: (employeeId:string)=>void;
 }
 
 export function FormalitiesView({
@@ -35,6 +36,7 @@ export function FormalitiesView({
   onToggleChecklistItem,
   onCompleteExitToPastSquad,
   onOpenProfile,
+  onRestore,
 }: FormalitiesViewProps) {
   const isExit = mode === 'exit';
 
@@ -170,6 +172,7 @@ export function FormalitiesView({
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Profile</span>
                     </button>
+                    {isExit&&onRestore&&<button type="button" onClick={()=>onRestore(emp.id)} className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm text-[#0b57d0]"><RotateCcw size={15}/> Restore to Active Squad</button>}
                     {isExit && (
                       <button
                         type="button"
