@@ -5,6 +5,8 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import mammoth from 'mammoth';
 import { GoogleGenAI } from '@google/genai';
+import { randomBytes } from 'node:crypto';
+import { installAdminAuth } from './server/auth.ts';
 
 dotenv.config();
 
@@ -14,10 +16,11 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
+let ai: GoogleGenAI | undefined;
+function getAi(): GoogleGenAI {
+  if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured.');
+  return ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+}
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -82,7 +85,7 @@ async function runWithAiFallback(
 
   for (const model of modelChain) {
     try {
-      const interaction = await ai.interactions.create(buildParams(model) as never);
+      const interaction = await getAi().interactions.create(buildParams(model) as never);
       fallbackTrail.push({ model, status: 'ok' });
       return { interaction, modelUsed: model, fallbackTrail };
     } catch (err) {
@@ -209,7 +212,18 @@ const INSURANCE_EXTRACT_SCHEMA = {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('X-Frame-Options', 'DENY');
+    res.set('Referrer-Policy', 'no-referrer');
+    if (isProduction) res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+  app.use('/api/auth/login', express.json({ limit: '8kb' }));
+  const auth = installAdminAuth(app, isProduction);
+  app.use('/api', auth.requireAdmin, auth.checkMutation, express.json({ limit: '15mb' }));
 
   app.post('/api/scan-resume', async (req, res) => {
     try {
@@ -516,7 +530,7 @@ async function startServer() {
         text: cleanPrompt.slice(0, 6000),
       });
 
-      const interaction = await ai.interactions.create({
+      const interaction = await getAi().interactions.create({
         model: 'gemini-3.1-flash-lite-image',
         input: inputBlocks.length === 1 ? cleanPrompt.slice(0, 6000) : (inputBlocks as never),
         response_format: {
@@ -566,7 +580,36 @@ async function startServer() {
   // and built-in confined Server File Store (.data/) for Hostinger/Node hosting.
   // Secrets stay strictly in server process.env; never accepted from browser UI.
   // ---------------------------------------------------------------------------
-  const DATA_DIR = path.resolve(__dirname, '.data');
+  const DATA_DIR = process.env.HRMS_DATA_DIR ? path.resolve(process.env.HRMS_DATA_DIR) : path.resolve(__dirname, '.data');
+  const configuredWorkspace = process.env.HRMS_WORKSPACE_KEY || 'shreyas-main';
+  const configuredTable = process.env.SUPABASE_TABLE || 'hrms_workspace_state';
+  const configuredProviderRaw = (process.env.DB_PROVIDER || 'local').trim().toLowerCase();
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(configuredWorkspace) ||
+      !/^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(configuredTable) ||
+      !['supabase', 'custom_rest', 'custom-rest', 'local', 'local-server'].includes(configuredProviderRaw)) {
+    throw new Error('Invalid server database scope configuration.');
+  }
+  const configuredProvider = configuredProviderRaw === 'supabase' ? 'supabase' :
+    ['custom_rest', 'custom-rest'].includes(configuredProviderRaw) ? 'custom-rest' : 'local-server';
+  const supabaseKey = () => String(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const supabaseHeaders = (key: string): Record<string, string> => ({
+    apikey: key,
+    ...(key.startsWith('sb_secret_') ? {} : { Authorization: `Bearer ${key}` }),
+  });
+  // Full-workspace snapshots are Super Admin-only. A client cannot select
+  // another workspace, provider or table even when using a valid session.
+  app.use('/api/db', (req, res, next) => {
+    const body = req.body || {};
+    const query = req.query;
+    const match = (value: unknown, expected: string) => value === undefined || value === expected;
+    if (!match(body.workspaceKey, configuredWorkspace) || !match(query.workspaceKey, configuredWorkspace) ||
+        !match(body.tableName, configuredTable) || !match(query.tableName, configuredTable) ||
+        !match(body.provider, configuredProvider) || !match(query.provider, configuredProvider)) {
+      res.status(403).json({ error: 'Database provider, workspace and table must match the server configuration.' });
+      return;
+    }
+    next();
+  });
 
   const isPrivateOrUnsafeHost = (hostname: string): boolean => {
     const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -615,12 +658,12 @@ async function startServer() {
   };
 
   const parseWorkspaceKey = (raw: unknown): string | null => {
-    const val = String(raw || 'shreyas-main').trim();
+    const val = String(raw || configuredWorkspace).trim();
     return /^[a-zA-Z0-9_-]{1,64}$/.test(val) ? val : null;
   };
 
   const parseTableName = (raw: unknown): string | null => {
-    const fallback = process.env.SUPABASE_TABLE || 'hrms_workspace_state';
+    const fallback = configuredTable;
     const val = String(raw || fallback).trim();
     return /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(val) ? val : null;
   };
@@ -636,14 +679,7 @@ async function startServer() {
   const resolveActiveProvider = (
     requested?: unknown
   ): 'supabase' | 'local-server' | 'custom-rest' => {
-    const reqStr = String(requested || '').trim().toLowerCase();
-    if (reqStr === 'supabase' || reqStr === 'local-server' || reqStr === 'custom-rest') {
-      return reqStr;
-    }
-    const envProv = String(process.env.DB_PROVIDER || '').trim().toLowerCase();
-    if (envProv === 'supabase') return 'supabase';
-    if (envProv === 'custom_rest' || envProv === 'custom-rest') return 'custom-rest';
-    return 'local-server';
+    return configuredProvider;
   };
 
   const checkDbCsrfHeader = (req: express.Request, res: express.Response): boolean => {
@@ -654,11 +690,28 @@ async function startServer() {
     return true;
   };
 
+  // The disabled legacy employee portal used plaintext passwords. Never store
+  // or return those credentials in shared workspace snapshots.
+  const withoutLegacyPortalPasswords = (snapshot: any) => {
+    if (!snapshot || typeof snapshot !== 'object' || !snapshot.data ||
+        !Array.isArray(snapshot.data.employees)) return snapshot;
+    return {
+      ...snapshot, data: {
+        ...snapshot.data,
+        employees: snapshot.data.employees.map((employee: unknown) => {
+          if (!employee || typeof employee !== 'object' || Array.isArray(employee)) return employee;
+          const { portalPassword: _password, ...record } = employee as Record<string, unknown>;
+          return record;
+        }),
+      },
+    };
+  };
+
   app.get('/api/db/status', async (req, res) => {
     try {
-      const workspaceKey = parseWorkspaceKey(req.query.workspaceKey) || 'shreyas-main';
+      const workspaceKey = configuredWorkspace;
       const supaUrl = parseSafeHttpsUrl(process.env.SUPABASE_URL);
-      const supaKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+      const supaKey = supabaseKey();
       const customUrl = parseSafeHttpsUrl(process.env.DB_CUSTOM_REST_URL);
       const envProvider = String(process.env.DB_PROVIDER || 'local').trim().toLowerCase();
 
@@ -678,7 +731,8 @@ async function startServer() {
         configuredEnvProvider: envProvider,
         supabaseConfigured: Boolean(supaUrl && supaKey),
         supabaseHost: supaUrl ? supaUrl.hostname : null,
-        supabaseTable: parseTableName(process.env.SUPABASE_TABLE) || 'hrms_workspace_state',
+        supabaseTable: configuredTable,
+        workspaceKey: configuredWorkspace,
         customRestConfigured: Boolean(customUrl),
         customRestHost: customUrl ? customUrl.hostname : null,
         localServerReady: true,
@@ -704,7 +758,7 @@ async function startServer() {
 
       if (provider === 'supabase') {
         const supaUrl = parseSafeHttpsUrl(process.env.SUPABASE_URL);
-        const supaKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+        const supaKey = supabaseKey();
         if (!supaUrl || !supaKey) {
           res.json({
             ok: false,
@@ -712,7 +766,7 @@ async function startServer() {
             latencyMs: Date.now() - started,
             tableReady: false,
             message:
-              'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not set in your server environment variables yet. Add them in Hostinger Environment Variables (or .env) and restart the server.',
+              'SUPABASE_URL and a server-only SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY are not set in your server environment variables yet. Add them in Hostinger Environment Variables (or .env) and restart the server.',
           });
           return;
         }
@@ -726,10 +780,10 @@ async function startServer() {
         const upstream = await fetch(endpoint.toString(), {
           method: 'GET',
           headers: {
-            apikey: supaKey,
-            Authorization: `Bearer ${supaKey}`,
+            ...supabaseHeaders(supaKey),
             Accept: 'application/json',
           },
+          redirect: 'error',
           signal: AbortSignal.timeout(10000),
         });
 
@@ -753,11 +807,12 @@ async function startServer() {
           return;
         }
 
-        const rows = (await upstream.json().catch(() => [])) as Array<{
+        const rows = (await upstream.json()) as Array<{
           workspace_key?: string;
           updated_at?: string;
         }>;
-        const existingRecordAt = Array.isArray(rows) && rows[0]?.updated_at ? rows[0].updated_at : null;
+        if (!Array.isArray(rows)) throw new Error('Invalid Supabase response.');
+        const existingRecordAt = rows[0]?.updated_at || null;
         res.json({
           ok: true,
           provider,
@@ -792,6 +847,7 @@ async function startServer() {
         const upstream = await fetch(testUrl.toString(), {
           method: 'GET',
           headers,
+          redirect: 'error',
           signal: AbortSignal.timeout(10000),
         });
         const latencyMs = Date.now() - started;
@@ -815,7 +871,7 @@ async function startServer() {
       }
 
       // Built-in local server storage test
-      await fs.mkdir(DATA_DIR, { recursive: true });
+      await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
       const filePath = resolveConfinedSnapshotFile(workspaceKey);
       let existingRecordAt: string | null = null;
       try {
@@ -856,10 +912,10 @@ async function startServer() {
 
       if (provider === 'supabase') {
         const supaUrl = parseSafeHttpsUrl(process.env.SUPABASE_URL);
-        const supaKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+        const supaKey = supabaseKey();
         if (!supaUrl || !supaKey) {
           res.status(400).json({
-            error: 'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not configured on the server.',
+            error: 'SUPABASE_URL and a server-only SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY are not configured on the server.',
           });
           return;
         }
@@ -873,10 +929,10 @@ async function startServer() {
         const upstream = await fetch(endpoint.toString(), {
           method: 'GET',
           headers: {
-            apikey: supaKey,
-            Authorization: `Bearer ${supaKey}`,
+            ...supabaseHeaders(supaKey),
             Accept: 'application/json',
           },
+          redirect: 'error',
           signal: AbortSignal.timeout(15000),
         });
         if (!upstream.ok) {
@@ -896,7 +952,7 @@ async function startServer() {
         res.json({
           found: true,
           updatedAt: rows[0].updated_at,
-          snapshot: rows[0].payload,
+          snapshot: withoutLegacyPortalPasswords(rows[0].payload),
         });
         return;
       }
@@ -916,6 +972,7 @@ async function startServer() {
         const upstream = await fetch(fetchUrl.toString(), {
           method: 'GET',
           headers,
+          redirect: 'error',
           signal: AbortSignal.timeout(15000),
         });
         if (upstream.status === 404) {
@@ -936,7 +993,7 @@ async function startServer() {
           res.json({ found: false });
           return;
         }
-        res.json({ found: true, updatedAt: payload.updatedAt, snapshot });
+        res.json({ found: true, updatedAt: payload.updatedAt, snapshot: withoutLegacyPortalPasswords(snapshot) });
         return;
       }
 
@@ -955,10 +1012,11 @@ async function startServer() {
         res.json({
           found: true,
           updatedAt: parsed.updatedAt,
-          snapshot: parsed.snapshot,
+          snapshot: withoutLegacyPortalPasswords(parsed.snapshot),
         });
-      } catch {
-        res.json({ found: false });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') res.json({ found: false });
+        else throw err;
       }
     } catch {
       res.status(500).json({ error: 'Unable to load workspace data from database.' });
@@ -971,13 +1029,15 @@ async function startServer() {
       const provider = resolveActiveProvider(req.body?.provider);
       const workspaceKey = parseWorkspaceKey(req.body?.workspaceKey);
       const tableName = parseTableName(req.body?.tableName);
-      const snapshot = req.body?.snapshot;
+      const snapshot = withoutLegacyPortalPasswords(req.body?.snapshot);
 
       if (!workspaceKey || !tableName) {
         res.status(400).json({ error: 'Invalid workspace key or table name.' });
         return;
       }
-      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) ||
+          snapshot.schemaVersion !== 1 || snapshot.workspaceKey !== configuredWorkspace ||
+          !snapshot.data || typeof snapshot.data !== 'object' || Array.isArray(snapshot.data)) {
         res.status(400).json({ error: 'Missing or invalid workspace snapshot payload.' });
         return;
       }
@@ -988,10 +1048,10 @@ async function startServer() {
 
       if (provider === 'supabase') {
         const supaUrl = parseSafeHttpsUrl(process.env.SUPABASE_URL);
-        const supaKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+        const supaKey = supabaseKey();
         if (!supaUrl || !supaKey) {
           res.status(400).json({
-            error: 'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not configured on the server.',
+            error: 'SUPABASE_URL and a server-only SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY are not configured on the server.',
           });
           return;
         }
@@ -1003,8 +1063,7 @@ async function startServer() {
         const upstream = await fetch(endpoint.toString(), {
           method: 'POST',
           headers: {
-            apikey: supaKey,
-            Authorization: `Bearer ${supaKey}`,
+            ...supabaseHeaders(supaKey),
             'Content-Type': 'application/json',
             Prefer: 'resolution=merge-duplicates,return=minimal',
           },
@@ -1015,6 +1074,7 @@ async function startServer() {
               updated_at: updatedAt,
             },
           ]),
+          redirect: 'error',
           signal: AbortSignal.timeout(20000),
         });
 
@@ -1045,6 +1105,7 @@ async function startServer() {
           method: 'PUT',
           headers,
           body: JSON.stringify({ workspaceKey, updatedAt, snapshot }),
+          redirect: 'error',
           signal: AbortSignal.timeout(20000),
         });
         if (!upstream.ok) {
@@ -1056,15 +1117,15 @@ async function startServer() {
       }
 
       // Local server JSON store (atomic temp file write + rename)
-      await fs.mkdir(DATA_DIR, { recursive: true });
+      await fs.mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
       const filePath = resolveConfinedSnapshotFile(workspaceKey);
-      const tmpPath = resolveConfinedSnapshotFile(`${workspaceKey}.tmp-${Date.now()}`);
+      const tmpPath = resolveConfinedSnapshotFile(`${workspaceKey}.tmp-${randomBytes(12).toString('hex')}`);
       await fs.writeFile(
         tmpPath,
         JSON.stringify({ workspaceKey, updatedAt, snapshot }, null, 2),
-        'utf-8'
+        { encoding: 'utf-8', mode: 0o600, flag: 'wx' }
       );
-      await fs.rename(tmpPath, filePath);
+      try { await fs.rename(tmpPath, filePath); } finally { await fs.unlink(tmpPath).catch(() => {}); }
       res.json({ ok: true, provider: 'local-server', updatedAt, bytes });
     } catch {
       res.status(500).json({ error: 'Unable to save workspace data to database.' });
@@ -1084,7 +1145,7 @@ async function startServer() {
 
       if (provider === 'supabase') {
         const supaUrl = parseSafeHttpsUrl(process.env.SUPABASE_URL);
-        const supaKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+        const supaKey = supabaseKey();
         if (!supaUrl || !supaKey) {
           res.status(400).json({ error: 'Supabase is not configured on the server.' });
           return;
@@ -1096,9 +1157,9 @@ async function startServer() {
         const upstream = await fetch(endpoint.toString(), {
           method: 'DELETE',
           headers: {
-            apikey: supaKey,
-            Authorization: `Bearer ${supaKey}`,
+            ...supabaseHeaders(supaKey),
           },
+          redirect: 'error',
           signal: AbortSignal.timeout(15000),
         });
         if (!upstream.ok) {
@@ -1123,6 +1184,7 @@ async function startServer() {
         const upstream = await fetch(delUrl.toString(), {
           method: 'DELETE',
           headers,
+          redirect: 'error',
           signal: AbortSignal.timeout(15000),
         });
         if (!upstream.ok && upstream.status !== 404) {
@@ -1134,16 +1196,23 @@ async function startServer() {
       }
 
       const filePath = resolveConfinedSnapshotFile(workspaceKey);
-      await fs.unlink(filePath).catch(() => {});
+      await fs.unlink(filePath).catch((err: NodeJS.ErrnoException) => { if (err.code !== 'ENOENT') throw err; });
       res.json({ ok: true });
     } catch {
       res.status(500).json({ error: 'Unable to delete remote workspace snapshot.' });
     }
   });
 
+  // API routes must never return the SPA's HTML fallback.
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'API endpoint not found.' }));
+  app.use('/api', (err: { type?: string; status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const status = err.status === 413 ? 413 : err.status === 400 ? 400 : 500;
+    res.status(status).json({ error: status === 413 ? 'Request payload is too large.' : status === 400 ? 'Invalid JSON request.' : 'API request failed.' });
+  });
   if (isProduction) {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    await fs.access(path.join(distPath, 'index.html'));
+    app.use(express.static(distPath, { dotfiles: 'deny' }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
