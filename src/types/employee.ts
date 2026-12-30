@@ -49,11 +49,22 @@ export interface SalaryConfig {
   lopDays: number;
 }
 
+export interface AdvanceRecoveryEntry {
+  id: string;
+  kind: 'payroll' | 'manual';
+  amount: number;
+  date: string;
+  payslipId?: string;
+  month?: string;
+  reference?: string;
+  reversedAt?: string;
+}
 export interface SalaryAdvance {
   id: string;
   amount: number;
   monthlyDeduction: number;
   recoveredAmount: number;
+  recoveryHistory?: AdvanceRecoveryEntry[];
   dateTime: string;
   approvedBy: string;
   transactionDetails: string;

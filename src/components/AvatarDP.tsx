@@ -21,6 +21,7 @@ export function AvatarDP({
     return (
       <img
         src={employee.dpDataUrl}
+        loading="lazy" decoding="async"
         alt={getFullName(employee)}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}

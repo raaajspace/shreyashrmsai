@@ -120,6 +120,8 @@ const TABS: { id: ProfileTab; label: string }[] = [
 interface EmployeeProfileProps {
   permissions?: PermissionKey[] | null;
   employee: Employee;
+  pocCandidates: Employee[];
+  onRestore?: () => void;
   entities: EntityRecord[];
   payslipTemplate: PayslipTemplateConfig;
   assetTypes: string[];
@@ -159,7 +161,7 @@ interface EmployeeProfileProps {
   onSaveSalaryConfig: (employeeId: string, config: SalaryConfig) => void;
   onAddAdvance: (employeeId: string, advance: Omit<SalaryAdvance, 'id'>) => void;
   onToggleAdvance: (employeeId: string, advanceId: string) => void;
-  onDeleteAdvance: (employeeId: string, advanceId: string) => void;
+  onRecordAdvanceRepayment: (employeeId: string, advanceId: string, entry: import('../types/employee').AdvanceRecoveryEntry) => boolean;
   onGeneratePayslip: (employeeId: string, monthLabel: string) => void;
   onSaveInsurance: (employeeId: string, insurance: InsuranceDetails) => void;
   onAddNote: (employeeId: string, content: string) => void;
@@ -176,6 +178,8 @@ interface EmployeeProfileProps {
 export function EmployeeProfile({
   permissions,
   employee,
+  pocCandidates,
+  onRestore,
   entities,
   payslipTemplate,
   assetTypes,
@@ -189,7 +193,7 @@ export function EmployeeProfile({
   onSaveSalaryConfig,
   onAddAdvance,
   onToggleAdvance,
-  onDeleteAdvance,
+  onRecordAdvanceRepayment,
   onGeneratePayslip: _onGeneratePayslip,
   onSaveInsurance,
   onAddNote,
@@ -207,6 +211,7 @@ export function EmployeeProfile({
     personal:['profile.viewPersonal','profile.editPersonal'],communication:['profile.viewPersonal','profile.editPersonal'],education:['profile.viewPersonal','profile.editPersonal'],bank:['profile.viewPersonal','profile.editPersonal'],
     social:['profile.viewPersonal','profile.editPersonal'],documents:['profile.documents','mediaManager.view'],salary:['payroll.view','payroll.configureSalary','payroll.manageAdvances','payroll.generate'],revisions:['profile.revisions'],payslips:['payroll.view','payroll.generate'],insurances:['insurances.manage'],assets:['profile.assets','assets.manage'],notes:['profile.notes'],logs:['settings.logs'],
   };
+  const pocNames = [...new Set(pocCandidates.filter(e=>e.status==='Active' && e.id!==employee.id).map(e=>getFullName(e)).filter(Boolean))].sort();
   const visibleTabs=TABS.filter(t=>can(...tabKeys[t.id]));
   const [activeTab, setActiveTab] = useState<ProfileTab>(visibleTabs[0]?.id || 'personal');
   const [editing, setEditing] = useState(false);
@@ -229,7 +234,7 @@ export function EmployeeProfile({
   const [pubDept, setPubDept] = useState<DepartmentName>(employee.department);
   const [pubEntity, setPubEntity] = useState<EntityName>(entities.find(e=>e.name===employee.entity)?.name || entities[0]?.name || "");
   const [pubType, setPubType] = useState<EmploymentType>(employee.employmentType);
-  const [pubPoc, setPubPoc] = useState(employee.poc || 'Divya Srinivasan');
+  const [pubPoc, setPubPoc] = useState(employee.poc || '');
   const [pubCompanyEmail, setPubCompanyEmail] = useState(employee.companyEmail || '');
   const [pubJoining, setPubJoining] = useState(
     employee.joiningDate || new Date().toISOString().slice(0, 10)
@@ -264,7 +269,7 @@ export function EmployeeProfile({
     setPubDept(employee.department);
     setPubEntity(employee.entity);
     setPubType(employee.employmentType);
-    setPubPoc(employee.poc || 'Divya Srinivasan');
+    setPubPoc(employee.poc || '');
     setPubCompanyEmail(employee.companyEmail || '');
     setPubJoining(employee.joiningDate || new Date().toISOString().slice(0, 10));
     setOfferName(employee.offerLetterFileName || '');
@@ -601,7 +606,7 @@ export function EmployeeProfile({
                   department: pubDept,
                   entity: pubEntity,
                   employmentType: pubType,
-                  poc: pubPoc.trim() || 'HR Team',
+                  poc: pocNames.includes(pubPoc) ? pubPoc : '',
                   companyEmail: pubCompanyEmail.trim(),
                   joiningDate: pubJoining,
                   offerLetterFileName: offerName || undefined,
@@ -659,7 +664,7 @@ export function EmployeeProfile({
             </div>
             <div>
               <label className="text-[12px] font-medium text-[#444746]">Assign POC</label>
-              <input value={pubPoc} onChange={(e) => setPubPoc(e.target.value)} className={inputClass} />
+              <select aria-label="Assign POC" value={pocNames.includes(pubPoc)?pubPoc:""} onChange={(e) => setPubPoc(e.target.value)} className={inputClass}><option value="">Select POC</option>{pocNames.map(name=><option key={name} value={name}>{name}</option>)}</select>
             </div>
             <div>
               <label className="text-[12px] font-medium text-[#444746]">Company Email ID</label>
@@ -670,9 +675,6 @@ export function EmployeeProfile({
               <input type="date" value={pubJoining} onChange={(e) => setPubJoining(e.target.value)} className={inputClass} />
             </div>
 
-            <div className="sm:col-span-2 lg:col-span-4 rounded-2xl border border-[#dce6f7] bg-white p-4 text-sm text-[#5f6368]">
-              Publish this member first, then configure Employee Portal access on the active profile.
-            </div>
 
             <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-3 pt-1">
               <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-[#c2d7fa] bg-white px-4 text-[13px] font-medium text-[#0b57d0] hover:bg-[#e8f0fe]">
@@ -826,6 +828,7 @@ export function EmployeeProfile({
             </div>)}
           </div>
 
+          {onRestore&&['Exit In Progress','Resigned','Terminated'].includes(employee.status)&&<button type="button" onClick={onRestore} className="mt-4 rounded-full border px-4 py-2 text-sm font-medium text-[#0b57d0]">Restore to Active Squad</button>}
           {employee.status === 'Active' && !permissions && <EmployeePortalAccountPanel key={employee.id} employeeId={employee.id} squadId={employee.squadId}/>}
         </div>
       </section>
@@ -1298,10 +1301,7 @@ export function EmployeeProfile({
                   showToast('Salary advance added');
                 }}
                 onToggleAdvance={(advId) => onToggleAdvance(employee.id, advId)}
-                onDeleteAdvance={(advId) => {
-                  onDeleteAdvance(employee.id, advId);
-                  showToast('Advance removed');
-                }}
+                onRecordRepayment={(advId, entry) => onRecordAdvanceRepayment(employee.id,advId,entry)}
               />
               <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6">
                 <CustomFieldsSection

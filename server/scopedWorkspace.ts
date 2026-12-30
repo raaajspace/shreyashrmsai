@@ -1,3 +1,7 @@
+import {validateRecoveryChanges} from '../src/utils/advanceRecovery.ts';
+import {gzip} from 'node:zlib';
+import {promisify} from 'node:util';
+const compress=promisify(gzip);
 import type { Express } from 'express';
 import { randomBytes } from 'node:crypto';
 import { applyScopedPatch, projectWorkspace, ScopeViolation } from '../src/utils/roleScope.ts';
@@ -5,8 +9,9 @@ import { parsePermissions } from '../src/utils/rolePermissions.ts';
 import { applyOwnerPatch, stripLegacyCredentials, type WorkspaceData } from '../src/utils/workspaceMerge.ts';
 import { resolveDepartments, validateDepartmentUpdate, isAssignableDepartment } from '../src/utils/departments.ts';
 import type { createMysqlStore } from './mysqlStore.ts';
+import type {EmployeeAccounts} from './employeeAccounts.ts';
 
-export function installScopedWorkspace(app: Express, mysqlStore: ReturnType<typeof createMysqlStore>, configuredWorkspace: string){
+export function installScopedWorkspace(app: Express, mysqlStore: ReturnType<typeof createMysqlStore>, configuredWorkspace: string, employeeAccounts:EmployeeAccounts|null=null){
   app.use('/api', (req, res, next) => {
     const identity = res.locals.adminIdentity;
     if (identity.permissions === null) return next();
@@ -33,13 +38,20 @@ export function installScopedWorkspace(app: Express, mysqlStore: ReturnType<type
   };
   app.get('/api/scoped/workspace', async (req,res) => {
     const identity=res.locals.adminIdentity;
-    if(!mysqlStore){res.status(503).json({error:'Connect Hostinger MySQL to access the workspace. No browser-only records will be generated.'});return;}
+    if(!mysqlStore){res.status(503).json({error:'Workspace is unavailable. Ask your administrator to check Database settings.'});return;}
     try {
       // Cheap version check avoids downloading photos and payslips every poll.
       if(typeof req.query.version==='string'&&await mysqlStore.test()===req.query.version){res.json({unchanged:true,updatedAt:req.query.version});return;}
       const record=await mysqlStore.read();
-      res.json({data:visible((record?.snapshot.data||{}) as WorkspaceData,identity),workspaceKey:configuredWorkspace,updatedAt:record?.updatedAt??null});
-    } catch { res.status(503).json({error:'MySQL workspace unavailable. Changes have not been saved.'}); }
+      const payload={data:visible((record?.snapshot.data||{}) as WorkspaceData,identity),workspaceKey:configuredWorkspace,updatedAt:record?.updatedAt??null};
+      // Large legacy inline files remain intact; gzip the transport without migrating stored data.
+      res.vary('Accept-Encoding');
+      if(req.acceptsEncodings('gzip')==='gzip'){
+        const serialized=JSON.stringify(payload);
+        if(serialized.length>16384){const compressed=await compress(serialized,{level:1});res.type('application/json').set('Content-Encoding','gzip').send(compressed);return;}
+      }
+      res.json(payload);
+    } catch { res.status(503).json({error:'Workspace unavailable. Changes have not been saved.'}); }
   });
   app.put('/api/scoped/workspace', async (req,res) => {
     const identity=res.locals.adminIdentity;
@@ -73,6 +85,28 @@ export function installScopedWorkspace(app: Express, mysqlStore: ReturnType<type
       for(const e of employees){
         if(!e||typeof e!=='object')throw Error('Invalid employee.');
         const old=oldEmployees.find((x:any)=>x.id===e.id);
+        if(old){
+          try{validateRecoveryChanges({salaryAdvances:Array.isArray(old.salaryAdvances)?old.salaryAdvances:[],payslips:Array.isArray(old.payslips)?old.payslips:[]},{salaryAdvances:Array.isArray(e.salaryAdvances)?e.salaryAdvances:[],payslips:Array.isArray(e.payslips)?e.payslips:[]});}
+          catch(err){throw new ScopeViolation(err instanceof Error?err.message:'Unable to verify recovery records.');}
+        }
+        // Server-authoritative exit archive, no destructive schema change.
+        if(old){
+          if(old.exitHistory!==undefined)e.exitHistory=old.exitHistory;else delete e.exitHistory;
+          if(old.portalBlockedRevision!==undefined)e.portalBlockedRevision=old.portalBlockedRevision;else delete e.portalBlockedRevision;
+          if(e.status==='Active'&&['Exit In Progress','Resigned','Terminated'].includes(old.status)){
+            if(p!==null&&!p.includes('squad.exitInitiate'))throw new ScopeViolation('Permission required to restore an employee.');
+            const timestamp=new Date().toISOString(),actor=identity.displayName||identity.username;
+            const exitFields=['exitTargetStatus','exitDecisionDate','exitDate','exitReason','exitNotes','exitLetterFileName','exitLetterDataUrl','exitChecklist'];
+            e.exitHistory=[...(Array.isArray(old.exitHistory)?old.exitHistory:[]),{id:randomBytes(12).toString('hex'),restoredAt:timestamp,restoredBy:actor,previousStatus:old.status,...Object.fromEntries(exitFields.filter(k=>Object.hasOwn(old,k)).map(k=>[k,old[k]]))}];
+            // Retain docs and historical checklist in the archive, but remove live exit dates from payroll calculations.
+            for(const k of exitFields.filter(k=>k!=='exitChecklist'))delete e[k];
+            const audit={id:randomBytes(12).toString('hex'),timestamp,actor,action:'Restored to Active Squad',section:'Status',details:'Previous exit: '+old.status+'; decision: '+(old.exitDecisionDate||'—')+'; last day: '+(old.exitDate||'—')+'; reason: '+(old.exitReason||'—')+'. Previous records retained.'};
+            e.activityLogs=[audit,...(Array.isArray(old.activityLogs)?old.activityLogs:[])];
+            // Existing account remains intact but its prior revision cannot log in until the owner explicitly re-enables it.
+            const account=await employeeAccounts?.forEmployee(e.id);
+            if(account)e.portalBlockedRevision=account.revision;
+          }
+        }
         if(e.status==='Active'&&(!old||old.status==='Draft'||old.entity!==e.entity||old.department!==e.department)&&!isAssignableDepartment(data.departments||[],data.entities||[],e.entity,e.department))throw new ScopeViolation('Choose an active configured department for this entity.');
       }
       const reads=p===null?req.body.patch.replace?.readNotifIds:req.body.patch.modules?.readNotifIds;

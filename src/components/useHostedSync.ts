@@ -21,6 +21,7 @@ export function useHostedSync(initial:HostedWorkspace,local:WorkspaceData,apply:
     if(!alive.current)return false;
     // Include changes made during the fetch, not only those at request start.
     const submitted=latest.current;
+    if(remote===previous&&equalJson(previous.data,submitted)){setStatus('synced');setMessage('');return true;}
     const desired=mergeWorkspace(previous.data,submitted,remote.data);
     let committed=remote;
     if(!equalJson(remote.data,desired)){

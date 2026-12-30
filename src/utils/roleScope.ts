@@ -1,3 +1,4 @@
+import {applyAdvanceRecovery,rollbackAdvanceRecovery} from './advanceRecovery.ts';
 import {resolveDepartments,validateDepartmentUpdate,renameAssignedDepartments,renameStagedDepartments,renamedDepartment,isAssignableDepartment} from './departments.ts';
 // Shared policy: only explicit fields and modules cross the scoped workspace API.
 // Never spread a full employee or workspace into a restricted response.
@@ -19,7 +20,7 @@ const EXIT = 'exitTargetStatus exitDecisionDate exitDate exitReason exitNotes ex
 const OFFER = 'sourceInviteToken offerLetterFileName offerLetterDataUrl'.split(' ');
 const DRAFT = ['squad.invite','squad.publishDrafts'] as PermissionKey[];
 const DRAFT_INTAKE=['email','phone','altPhone','whatsapp','qualification','previousCompany'];
-const DIRECTORY = ['settings.departments','galaxy.view','squad.view','squad.edit','squad.export',...DRAFT,'squad.exitInitiate','specialDays.view','payroll.view','payroll.configureSalary','payroll.manageAdvances','payroll.generate','formalities.entry','formalities.exit','letters.manage','insurances.manage','assets.manage','mediaManager.view','reimbursements.manage','requests.manage','contentWriter.use','profile.viewPersonal','profile.editPersonal','profile.documents','profile.assets','profile.revisions','profile.notes'] as PermissionKey[];
+const DIRECTORY = ['contacts.manage','settings.departments','galaxy.view','squad.view','squad.edit','squad.export',...DRAFT,'squad.exitInitiate','specialDays.view','payroll.view','payroll.configureSalary','payroll.manageAdvances','payroll.generate','formalities.entry','formalities.exit','letters.manage','insurances.manage','assets.manage','mediaManager.view','reimbursements.manage','requests.manage','contentWriter.use','profile.viewPersonal','profile.editPersonal','profile.documents','profile.assets','profile.revisions','profile.notes'] as PermissionKey[];
 const hasDraft = (p: PermissionKey[]) => has(p,...DRAFT);
 const canSeeEmployee = (p: PermissionKey[], e: JsonRecord) => has(p,...DIRECTORY) && (e.status !== 'Draft' || hasDraft(p));
 const canReadPersonal = (p: PermissionKey[]) => has(p,'profile.viewPersonal','profile.editPersonal');
@@ -184,17 +185,29 @@ export function applyScopedPatch(data: JsonRecord, patch:unknown, p:PermissionKe
     } else if(!old||!canSeeEmployee(p,old)) deny();
     const priorDepartment=old!.department,priorEntity=old!.entity,priorStatus=old!.status;
     const allowed=employeeWriteKeys(p,old!,update.fields,creating);
+    const priorPayroll={salaryAdvances:list(old!.salaryAdvances) as Employee['salaryAdvances'],payslips:list(old!.payslips) as Employee['payslips']};
     const template=blankEmployee() as unknown as JsonRecord;
     for(const [k,v] of Object.entries(update.fields)) {
       if(!allowed.has(k)||!safeKey(k)||!compatible(v,template[k])||v===null&&!([...EXIT,...OFFER,'poc','dpDataUrl','companyEmail'].includes(k))) deny();
       if(k==='salaryAdvances'&&!has(p,'payroll.manageAdvances')) {
-        const previous=list(old!.salaryAdvances), next=list(v);
-        if(!Array.isArray(v)||next.length!==v.length||next.length!==previous.length) deny();
-        for(let i=0;i<next.length;i++){
-          const {recoveredAmount:r,active:a,...rest}=next[i];
-          const {recoveredAmount:_r,active:_a,...oldRest}=previous[i];
-          if(!equal(rest,oldRest)||typeof r!=='number'||!Number.isFinite(r)||r<0||r>previous[i].amount||typeof a!=='boolean') deny();
-        }
+        if(!Array.isArray(v)||!Array.isArray(update.fields.payslips))deny();
+        // Payroll permission alone may change recovery balances only through actual new/reversed payslips.
+        try {
+          let context=priorPayroll;
+          const next=update.fields.payslips as Employee['payslips'];
+          for(const slip of priorPayroll.payslips){
+            const reversed=next.find(s=>s.id===slip.id&&s.status==='Reversed');
+            if(slip.status!=='Reversed'&&reversed){
+              context={salaryAdvances:rollbackAdvanceRecovery(context,slip,reversed.reversedAt||''),payslips:context.payslips.map(s=>s.id===slip.id?reversed:s)};
+            }
+          }
+          for(const slip of [...next].reverse()){
+            if(!context.payslips.some(s=>s.id===slip.id)){
+              context={salaryAdvances:applyAdvanceRecovery(context,slip),payslips:[...context.payslips,slip]};
+            }
+          }
+          if(!equal(context.salaryAdvances,v))deny();
+        }catch{deny();}
       }
       if(v===null) delete old![k]; else old![k]=v;
     }

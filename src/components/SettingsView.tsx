@@ -125,6 +125,9 @@ interface SettingsViewProps {
     stagedImports: number;
   };
   onUpdateDbSyncPrefs: (next: DatabaseSyncPreferences) => void;
+  syncStatus: string;
+  syncLastSaved: string|null;
+  syncMessage: string;
   onBuildSnapshot: () => WorkspaceSnapshotPayload;
   onApplySnapshot: (snapshot: WorkspaceSnapshotPayload) => { restoredSummary: string };
 
@@ -172,7 +175,7 @@ const ALL_TABS: SettingsTabDef[] = [
   {
     id: 'database',
     label: 'Database',
-    shortDesc: 'Supabase, backup & reset',
+    shortDesc: 'Connection & backups',
     group: 'Data, Payroll & AI',
     icon: Database,
     permission: 'settings.database',
@@ -282,6 +285,7 @@ export function SettingsView({
   dbSyncPrefs,
   dbRecordCounts,
   onUpdateDbSyncPrefs,
+  syncStatus,syncLastSaved,syncMessage,
   onBuildSnapshot,
   onApplySnapshot,
 }: SettingsViewProps) {
@@ -442,12 +446,13 @@ export function SettingsView({
             />
           )}
 
-          {effectiveTab==='departments'&&<SettingsDepartmentsTab departments={departments} entities={departmentEntities} employees={departmentEmployees} onChange={onUpdateDepartments} saveHint='Department changes save automatically to MySQL and synchronize across devices.'/>}
+          {effectiveTab==='departments'&&<SettingsDepartmentsTab departments={departments} entities={departmentEntities} employees={departmentEmployees} onChange={onUpdateDepartments} saveHint=''/>}
 
           {effectiveTab === 'custom-fields' && <SettingsCustomFieldsTab />}
 
           {effectiveTab === 'database' && (
             <SettingsDatabaseTab
+              syncStatus={syncStatus} syncLastSaved={syncLastSaved} syncMessage={syncMessage}
               prefs={dbSyncPrefs}
               counts={dbRecordCounts}
               onBuildSnapshot={onBuildSnapshot}

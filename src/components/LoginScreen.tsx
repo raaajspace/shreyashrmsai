@@ -52,7 +52,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     if (!trimmedUser) {
       nextUserError = 'Enter a username';
     }
-    if (employeeMode?trimmedCode.length<12:! /^[0-9]{4}$/.test(trimmedCode)) {
+    if (employeeMode?trimmedCode.length<4:! /^[0-9]{4}$/.test(trimmedCode)) {
       nextCodeError = employeeMode?'Enter your employee password':'Enter your four-digit passcode';
     }
 

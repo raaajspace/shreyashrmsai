@@ -90,7 +90,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
       { key: 'insurances.manage', label: 'Insurances', description: 'Update insurance policies & upload ID cards' },
       { key: 'assets.manage', label: 'Asset Management', description: 'Manage company assets, invoices, warranty alerts, repairs, transfers & exit clearance' },
       { key: 'mediaManager.view', label: 'Media Manager', description: 'Browse & search centralized KYC, bank, photo & letter folders' },
-      { key: 'contacts.manage', label: 'Contacts Directory', description: 'Add, edit, search & manage external and HR contacts' },
+      { key: 'contacts.manage', label: 'Contacts Directory', description: 'Browse published employee contacts (personal details require separate permission)' },
       { key: 'reimbursements.manage', label: 'Event Reimbursements', description: 'Add, verify, approve & delete employee event expense reimbursements' },
       { key: 'requests.manage', label: 'Requests & Approvals Inbox', description: 'Approve bank updates, leave applications & employee team requests' },
     ],

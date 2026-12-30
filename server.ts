@@ -257,7 +257,7 @@ async function startServer() {
   installEmployeePortal(app,isProduction,mysqlStore,employeeAccounts);
   installPublicHola(app,mysqlStore);
   app.use('/api', auth.requireAdmin, auth.checkMutation, express.json({ limit: '15mb' }));
-  installScopedWorkspace(app, mysqlStore, configuredWorkspace);
+  installScopedWorkspace(app, mysqlStore, configuredWorkspace, employeeAccounts);
   installEmployeeProvisioning(app,mysqlStore,employeeAccounts);
   installAdminHola(app,mysqlStore);
 
