@@ -21,6 +21,15 @@ Do not use real HR records until the operator has reviewed these limits.
   Secure, SameSite=Strict production cookies. Session store and login limits
   are process-local, so restart invalidates sessions. Use one Node process
   (or implement a shared session/rate-limit store before horizontal scaling).
+- **Four-digit PIN option (requested by the repository owner):** the server
+  now requires exactly four ASCII digits in SUPER_ADMIN_PASSWORD. This is
+  substantially weaker than a long password or passkey. Five consecutive
+  invalid attempts within an hour trigger a one-hour account-wide lockout,
+  including otherwise-correct attempts. The limiter is in memory and resets on
+  process restart; it is not protection against determined guessing or denial
+  of service. Restrict the deployment to trusted devices/networks (or use a
+  separate authenticated access gateway) before entering real HR records.
+  Do not reuse the PIN from another system. Leading zeros are accepted.
 - All data and AI APIs, including AI scanning/generation and database read,
   test, write and delete, requires the Super Admin session. Mutating requests
   require a same-origin custom header. Only non-secret health/auth status and
@@ -69,7 +78,7 @@ Do not use real HR records until the operator has reviewed these limits.
 NODE_ENV=production
 APP_URL=https://your-temporary-hrms-domain.example
 SUPER_ADMIN_USERNAME=your_admin_username
-SUPER_ADMIN_PASSWORD=REPLACE_WITH_A_UNIQUE_16_PLUS_CHARACTER_PASSWORD
+SUPER_ADMIN_PASSWORD=REPLACE_WITH_YOUR_4_DIGIT_PASSCODE
 SUPER_ADMIN_DISPLAY_NAME=Shreyas HR Administrator
 DB_WORKSPACE_KEY=shreyas-test
 # Optional: add a separate Gemini key later for AI features.
@@ -130,7 +139,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.hrms_workspace_state TO ser
 ## Local development and tests
 
 Use Node 24. Create a private .env from .env.example and configure a local
-NODE_ENV=development, APP_URL=http://localhost:3000, a unique administrator username/password,
+NODE_ENV=development, APP_URL=http://localhost:3000, a unique administrator username and four-digit passcode,
 and DB_PROVIDER=local. Run:
 
 ```bash
@@ -145,7 +154,7 @@ The automated tests start an isolated server and temporary local data directory.
 They cover unauthorized/forged sessions, cookie attributes, origin and CSRF
 validation, scope rejection, snapshot roundtrip, legacy password removal,
 logout, missing/invalid database configuration, blocked public registration, and
-missing/short administrator credentials fail-closed behavior. They do not contact
+missing/invalid administrator passcodes fail-closed behavior and account-wide throttling. They do not contact
 a real Supabase or Gemini project.
 
 The local backend is Node.js file storage under .data by default, or the

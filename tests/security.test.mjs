@@ -6,10 +6,11 @@ import { mkdtemp, rm, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
-import { randomBytes } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 
 const origin = 'https://hrms-test.example';
-const password = randomBytes(24).toString('hex');
+// Always exercise a PIN with a leading zero. The actual test PIN is random.
+const password = String(randomInt(0, 1000)).padStart(4, '0');
 const username = 'qa-super-admin';
 const workspace = 'isolated-qa';
 const table = 'hrms_workspace_state';
@@ -139,6 +140,7 @@ test('fresh deployment with no database starts and signs in using new env names'
     assert.equal((await fetch(other.url + '/api/health')).status, 200);
     const authStatus = await (await fetch(other.url + '/api/auth/status')).json();
     assert.equal(authStatus.authConfigured, true);
+    assert.equal(authStatus.passcodeLength, 4);
     assert.equal(authStatus.registrationEnabled, false);
     assert.equal(authStatus.employeeLoginEnabled, false);
     assert.equal(authStatus.limitedAdminLoginEnabled, false);
@@ -173,7 +175,7 @@ test('invalid database scope does not crash or write to fallback storage', async
     other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
   }
 });
-test('short new administrator password fails closed even with legacy credentials', async () => {
+test('non-numeric administrator passcode fails closed even with legacy credentials', async () => {
   const other = await boot({ SUPER_ADMIN_USERNAME: username, SUPER_ADMIN_PASSWORD: 'short' });
   try {
     assert.equal((await fetch(other.url + '/')).status, 200);
@@ -182,5 +184,37 @@ test('short new administrator password fails closed even with legacy credentials
     assert.equal((await fetch(other.url + '/api/auth/login', { method: 'POST', headers: json, body: JSON.stringify({username, password}) })).status, 503);
   } finally {
     other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
+  }
+});
+
+test('production rejects incorrect PIN format and locks the account after five failures', async () => {
+  const other = await boot({ SUPER_ADMIN_USERNAME: username, SUPER_ADMIN_PASSWORD: password });
+  const login = (value, index = 1) => fetch(other.url + '/api/auth/login', {
+    method: 'POST', headers: { ...json, 'X-Forwarded-For': '203.0.113.' + index },
+    body: JSON.stringify({ username, password: value }),
+  });
+  try {
+    const wrongPin = String((Number(password) + 1) % 10000).padStart(4, '0');
+    for (const [index, value] of [wrongPin, '123', '12345', 'ABCD', wrongPin].entries()) {
+      assert.equal((await login(value, index + 1)).status, 401);
+    }
+    const blocked = await login(password, 99);
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('Retry-After')) >= 3500);
+    assert.equal((await login(wrongPin, 100)).status, 429);
+  } finally {
+    other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
+  }
+});
+test('long, short, and whitespace-padded configured passcodes fail closed', async () => {
+  for (const value of ['123', '12345', ' 1234', '1234 ']) {
+    const other = await boot({ SUPER_ADMIN_USERNAME: username, SUPER_ADMIN_PASSWORD: value });
+    try {
+      assert.equal((await fetch(other.url + '/')).status, 200);
+      assert.equal((await fetch(other.url + '/api/health')).status, 503);
+      assert.equal((await fetch(other.url + '/api/auth/status')).status, 200);
+    } finally {
+      other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
+    }
   }
 });

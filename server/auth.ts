@@ -2,7 +2,11 @@ import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'no
 import type { Express, Request, Response, NextFunction } from 'express';
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+// A four-digit PIN has only 10,000 possibilities. Limit consecutive
+// failures globally for this single admin account, not just by client IP.
+const ATTEMPT_WINDOW_MS = 60 * 60 * 1000;
+const MAX_FAILED_ATTEMPTS = 5;
+const PIN_RE = /^[0-9]{4}$/;
 const TOKEN_RE = /^[a-f0-9]{64}$/;
 const REQUEST_HEADER = 'ShreyasHRMS';
 
@@ -24,12 +28,12 @@ export function installAdminAuth(app: Express, production: boolean) {
     }
   } catch { /* fail closed */ }
   const configured = Boolean(origin && /^[a-z0-9][a-z0-9_.-]{2,63}$/.test(username) &&
-    password.length >= 16 && password.length <= 256 && displayName);
+    PIN_RE.test(password) && displayName);
   const salt = randomBytes(32);
   const expected = scryptSync(configured ? password : randomBytes(32).toString('hex'), salt, 64);
   const sessions = new Map<string, StoredSession>();
-  const attempts = new Map<string, Counter>();
-  let busy = 0;
+  let attempts: Counter | null = null;
+  let busy = false;
   const identity: AdminSession = { username, displayName, roleName: 'Super Admin', permissions: null, kind: 'admin' };
   const tokenKey = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -87,15 +91,19 @@ export function installAdminAuth(app: Express, production: boolean) {
     next();
   }
 
-  function takeAttempt(key: string, limit: number): boolean {
+  function lockoutSeconds(): number {
     const now = Date.now();
-    for (const [k, entry] of attempts) if (entry.until <= now) attempts.delete(k);
-    if (attempts.size >= 1000 && !attempts.has(key)) return false;
-    const entry = attempts.get(key) || { count: 0, until: now + ATTEMPT_WINDOW_MS };
-    if (entry.count >= limit) return false;
-    entry.count++;
-    attempts.set(key, entry);
-    return true;
+    if (attempts && attempts.until <= now) attempts = null;
+    return attempts && attempts.count >= MAX_FAILED_ATTEMPTS
+      ? Math.max(1, Math.ceil((attempts.until - now) / 1000)) : 0;
+  }
+
+  function recordFailedAttempt(): void {
+    const now = Date.now();
+    if (!attempts || attempts.until <= now) attempts = { count: 0, until: now + ATTEMPT_WINDOW_MS };
+    attempts.count++;
+    // Start the full lockout period when the failed-attempt limit is reached.
+    if (attempts.count >= MAX_FAILED_ATTEMPTS) attempts.until = now + ATTEMPT_WINDOW_MS;
   }
 
   app.use('/api', (_req, res, next) => {
@@ -109,7 +117,7 @@ export function installAdminAuth(app: Express, production: boolean) {
   app.get('/api/auth/status', (_req, res) => {
     res.json({
       authConfigured: configured, productionMode: production,
-      minPasswordLength: 16, registrationEnabled: false,
+      minPasswordLength: 4, passcodeLength: 4, registrationEnabled: false,
       employeeLoginEnabled: false, limitedAdminLoginEnabled: false,
     });
   });
@@ -119,28 +127,36 @@ export function installAdminAuth(app: Express, production: boolean) {
   app.get('/api/auth/session', requireAdmin, (_req, res) => res.json({ session: identity }));
   app.post('/api/auth/login', checkMutation, async (req, res) => {
     if (!configured) {
-      res.status(503).json({ error: 'Configure APP_URL, SUPER_ADMIN_USERNAME and SUPER_ADMIN_PASSWORD (16–256 characters) on the server.' });
+      res.status(503).json({ error: 'Configure APP_URL, SUPER_ADMIN_USERNAME and SUPER_ADMIN_PASSWORD (exactly four digits) on the server.' });
       return;
     }
-    const ip = req.ip || 'unknown'; // Do not trust arbitrary X-Forwarded-For.
-    if (!takeAttempt('global', 60) || !takeAttempt('ip:' + ip, 10) || busy >= 4) {
-      res.set('Retry-After', '900').status(429).json({ error: 'Too many sign-in attempts. Try again later.' });
+    const retryAfter = lockoutSeconds();
+    if (retryAfter) {
+      res.set('Retry-After', String(retryAfter)).status(429).json({ error: 'Too many incorrect sign-in attempts. Try again after the temporary lockout (up to one hour).' });
+      return;
+    }
+    // Serialize checks so concurrent requests cannot bypass the account-wide limit.
+    if (busy) {
+      res.set('Retry-After', '1').status(429).json({ error: 'A sign-in attempt is in progress. Try again shortly.' });
       return;
     }
     const login = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
     const pass = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!login || login.length > 64 || !pass || pass.length > 256) {
+    if (!login || login.length > 64 || !PIN_RE.test(pass)) {
+      recordFailedAttempt();
       res.status(401).json({ error: 'Invalid credentials.' });
       return;
     }
-    busy++;
+    busy = true;
     try {
       const actual = await new Promise<Buffer>((resolve, reject) => scrypt(pass, salt, 64,
         (err, result) => err ? reject(err) : resolve(result)));
       if (!timingSafeEqual(expected, actual) || login !== username) {
+        recordFailedAttempt();
         res.status(401).json({ error: 'Invalid credentials.' });
         return;
       }
+      attempts = null;
       revoke(req);
       const now = Date.now();
       for (const [key, value] of sessions) if (value.expiresAt <= now) sessions.delete(key);
@@ -151,7 +167,7 @@ export function installAdminAuth(app: Express, production: boolean) {
       res.json({ session: identity });
     } catch {
       res.status(500).json({ error: 'Sign-in failed.' });
-    } finally { busy--; }
+    } finally { busy = false; }
   });
   app.post('/api/auth/logout', checkMutation, (req, res) => {
     revoke(req);
