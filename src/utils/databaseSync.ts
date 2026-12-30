@@ -4,7 +4,7 @@ import type { DatabaseSyncPreferences } from '../types/employee';
 export const DB_PREFS_STORAGE_KEY = 'shreyas_hrms_db_prefs_v1';
 
 export const DEFAULT_DB_SYNC_PREFS: DatabaseSyncPreferences = {
-  preferredMode: 'local-server',
+  preferredMode: 'browser-only',
   workspaceKey: 'shreyas-main',
   tableName: 'hrms_workspace_state',
   autoSync: false,
@@ -12,7 +12,8 @@ export const DEFAULT_DB_SYNC_PREFS: DatabaseSyncPreferences = {
 
 export interface ServerDatabaseStatus {
   workspaceKey: string;
-  activeProvider: 'supabase' | 'local-server' | 'custom-rest';
+  activeProvider: 'supabase' | 'local-server' | 'custom-rest' | 'browser-only';
+  scopeError: boolean;
   configuredEnvProvider: string;
   supabaseConfigured: boolean;
   supabaseHost: string | null;
@@ -223,12 +224,11 @@ export function buildHostingerEnvSnippet(params: {
   if (params.provider === 'supabase') {
     return `# Add these inside Hostinger hPanel -> Node.js -> Environment Variables
 NODE_ENV=production
-PORT=3000
 GEMINI_API_KEY=your_gemini_api_key_here
 APP_URL=https://your-hrms-domain.example
-HRMS_ADMIN_USERNAME=your_admin_username
-HRMS_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
-HRMS_WORKSPACE_KEY=shreyas-main
+SUPER_ADMIN_USERNAME=your_admin_username
+SUPER_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
+DB_WORKSPACE_KEY=shreyas-test
 
 # Supabase Database Connection
 DB_PROVIDER=supabase
@@ -239,12 +239,11 @@ SUPABASE_TABLE=${safeTable}`;
   if (params.provider === 'custom-rest') {
     return `# Add these inside Hostinger hPanel -> Node.js -> Environment Variables
 NODE_ENV=production
-PORT=3000
 GEMINI_API_KEY=your_gemini_api_key_here
 APP_URL=https://your-hrms-domain.example
-HRMS_ADMIN_USERNAME=your_admin_username
-HRMS_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
-HRMS_WORKSPACE_KEY=shreyas-main
+SUPER_ADMIN_USERNAME=your_admin_username
+SUPER_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
+DB_WORKSPACE_KEY=shreyas-test
 
 # Custom REST Database Endpoint
 DB_PROVIDER=custom_rest
@@ -253,12 +252,11 @@ DB_CUSTOM_REST_TOKEN=your_bearer_token_here`;
   }
   return `# Add these inside Hostinger hPanel -> Node.js -> Environment Variables
 NODE_ENV=production
-PORT=3000
 GEMINI_API_KEY=your_gemini_api_key_here
 APP_URL=https://your-hrms-domain.example
-HRMS_ADMIN_USERNAME=your_admin_username
-HRMS_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
-HRMS_WORKSPACE_KEY=shreyas-main
+SUPER_ADMIN_USERNAME=your_admin_username
+SUPER_ADMIN_PASSWORD=generate_a_unique_password_min_16_chars
+DB_WORKSPACE_KEY=shreyas-test
 
 # Built-in Hostinger Server File Storage (.data/)
 DB_PROVIDER=local`;

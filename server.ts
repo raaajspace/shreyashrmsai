@@ -581,16 +581,21 @@ async function startServer() {
   // Secrets stay strictly in server process.env; never accepted from browser UI.
   // ---------------------------------------------------------------------------
   const DATA_DIR = process.env.HRMS_DATA_DIR ? path.resolve(process.env.HRMS_DATA_DIR) : path.resolve(__dirname, '.data');
-  const configuredWorkspace = process.env.HRMS_WORKSPACE_KEY || 'shreyas-main';
-  const configuredTable = process.env.SUPABASE_TABLE || 'hrms_workspace_state';
-  const configuredProviderRaw = (process.env.DB_PROVIDER || 'local').trim().toLowerCase();
-  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(configuredWorkspace) ||
-      !/^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(configuredTable) ||
-      !['supabase', 'custom_rest', 'custom-rest', 'local', 'local-server'].includes(configuredProviderRaw)) {
-    throw new Error('Invalid server database scope configuration.');
-  }
-  const configuredProvider = configuredProviderRaw === 'supabase' ? 'supabase' :
-    ['custom_rest', 'custom-rest'].includes(configuredProviderRaw) ? 'custom-rest' : 'local-server';
+  const workspaceRaw = (process.env.DB_WORKSPACE_KEY || process.env.HRMS_WORKSPACE_KEY || '').trim() || 'shreyas-main';
+  const tableRaw = (process.env.SUPABASE_TABLE || '').trim() || 'hrms_workspace_state';
+  const configuredProviderRaw = (process.env.DB_PROVIDER || '').trim().toLowerCase() || 'browser-only';
+  const validWorkspace = /^[a-zA-Z0-9_-]{1,64}$/.test(workspaceRaw);
+  const validTable = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(tableRaw);
+  const knownProvider = ['supabase', 'custom_rest', 'custom-rest', 'local', 'local-server', 'browser-only', 'none'].includes(configuredProviderRaw);
+  const scopeError = !validWorkspace || !validTable || !knownProvider;
+  // Invalid deployment settings disable all server-side storage operations,
+  // rather than crashing the app or silently writing into a fallback database.
+  const configuredWorkspace = validWorkspace ? workspaceRaw : 'shreyas-main';
+  const configuredTable = validTable ? tableRaw : 'hrms_workspace_state';
+  const configuredProvider = scopeError ? 'browser-only' : configuredProviderRaw === 'supabase' ? 'supabase' :
+    ['custom_rest', 'custom-rest'].includes(configuredProviderRaw) ? 'custom-rest' :
+    ['local', 'local-server'].includes(configuredProviderRaw) ? 'local-server' : 'browser-only';
+  if (scopeError) console.warn('HRMS database disabled: check DB_PROVIDER, DB_WORKSPACE_KEY and SUPABASE_TABLE.');
   const supabaseKey = () => String(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   const supabaseHeaders = (key: string): Record<string, string> => ({
     apikey: key,
@@ -599,6 +604,13 @@ async function startServer() {
   // Full-workspace snapshots are Super Admin-only. A client cannot select
   // another workspace, provider or table even when using a valid session.
   app.use('/api/db', (req, res, next) => {
+    if (req.method === 'GET' && req.path === '/status') return next();
+    if (configuredProvider === 'browser-only') {
+      res.status(503).json({ error: scopeError
+        ? 'Database disabled: correct DB_PROVIDER, DB_WORKSPACE_KEY and SUPABASE_TABLE in server environment variables.'
+        : 'No server database configured. Connect a database in Hostinger and set DB_PROVIDER before synchronizing.' });
+      return;
+    }
     const body = req.body || {};
     const query = req.query;
     const match = (value: unknown, expected: string) => value === undefined || value === expected;
@@ -678,7 +690,7 @@ async function startServer() {
 
   const resolveActiveProvider = (
     requested?: unknown
-  ): 'supabase' | 'local-server' | 'custom-rest' => {
+  ): 'supabase' | 'local-server' | 'custom-rest' | 'browser-only' => {
     return configuredProvider;
   };
 
@@ -713,11 +725,12 @@ async function startServer() {
       const supaUrl = parseSafeHttpsUrl(process.env.SUPABASE_URL);
       const supaKey = supabaseKey();
       const customUrl = parseSafeHttpsUrl(process.env.DB_CUSTOM_REST_URL);
-      const envProvider = String(process.env.DB_PROVIDER || 'local').trim().toLowerCase();
+      const envProvider = knownProvider ? configuredProviderRaw : 'invalid';
 
       let localSnapshotExists = false;
       let localUpdatedAt: string | null = null;
       try {
+        if (configuredProvider !== 'local-server') throw new Error('Not using server storage');
         const filePath = resolveConfinedSnapshotFile(workspaceKey);
         const stat = await fs.stat(filePath);
         localSnapshotExists = true;
@@ -729,13 +742,14 @@ async function startServer() {
       res.json({
         activeProvider: resolveActiveProvider(),
         configuredEnvProvider: envProvider,
-        supabaseConfigured: Boolean(supaUrl && supaKey),
+        supabaseConfigured: configuredProvider === 'supabase' && Boolean(supaUrl && supaKey),
         supabaseHost: supaUrl ? supaUrl.hostname : null,
         supabaseTable: configuredTable,
         workspaceKey: configuredWorkspace,
-        customRestConfigured: Boolean(customUrl),
+        customRestConfigured: configuredProvider === 'custom-rest' && Boolean(customUrl),
         customRestHost: customUrl ? customUrl.hostname : null,
-        localServerReady: true,
+        localServerReady: configuredProvider === 'local-server',
+        scopeError,
         localSnapshotExists,
         localUpdatedAt,
       });

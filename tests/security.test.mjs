@@ -27,6 +27,7 @@ async function boot(extra = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'shreyas-qa-'));
   const proc = spawn(process.execPath, ['server.ts'], {
     env: { ...process.env, NODE_ENV: 'production', PORT: String(port), APP_URL: origin,
+      SUPER_ADMIN_USERNAME: '', SUPER_ADMIN_PASSWORD: '', SUPER_ADMIN_DISPLAY_NAME: '', DB_WORKSPACE_KEY: '',
       HRMS_ADMIN_USERNAME: username, HRMS_ADMIN_PASSWORD: password, HRMS_ADMIN_DISPLAY_NAME: 'QA Admin',
       HRMS_WORKSPACE_KEY: workspace, DB_PROVIDER: 'local', SUPABASE_TABLE: table, HRMS_DATA_DIR: directory,
       GEMINI_API_KEY: '', SUPABASE_URL: '', SUPABASE_SECRET_KEY: '', SUPABASE_SERVICE_ROLE_KEY: '',
@@ -126,5 +127,60 @@ test('missing config fails closed', async () => {
     other.proc.kill();
     await once(other.proc, 'exit');
     await rm(other.directory, { recursive: true, force: true });
+  }
+});
+
+test('fresh deployment with no database starts and signs in using new env names', async () => {
+  const other = await boot({ DB_PROVIDER: '', DB_WORKSPACE_KEY: workspace,
+    SUPER_ADMIN_USERNAME: username, SUPER_ADMIN_PASSWORD: password,
+    HRMS_ADMIN_USERNAME: '', HRMS_ADMIN_PASSWORD: '' });
+  try {
+    assert.equal((await fetch(other.url + '/')).status, 200);
+    assert.equal((await fetch(other.url + '/api/health')).status, 200);
+    const authStatus = await (await fetch(other.url + '/api/auth/status')).json();
+    assert.equal(authStatus.authConfigured, true);
+    assert.equal(authStatus.registrationEnabled, false);
+    assert.equal(authStatus.employeeLoginEnabled, false);
+    assert.equal(authStatus.limitedAdminLoginEnabled, false);
+    const setup = await fetch(other.url + '/api/auth/setup', { method: 'POST', headers: json, body: '{}' });
+    assert.equal(setup.status, 403);
+    const login = await fetch(other.url + '/api/auth/login', { method: 'POST', headers: json, body: JSON.stringify({username, password}) });
+    assert.equal(login.status, 200);
+    const headers = { ...json, Cookie: login.headers.get('set-cookie').split(';')[0] };
+    const db = await (await fetch(other.url + '/api/db/status', { headers })).json();
+    assert.equal(db.activeProvider, 'browser-only');
+    assert.equal(db.scopeError, false);
+    assert.equal((await fetch(other.url + '/api/db/state', { headers })).status, 503);
+  } finally {
+    other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
+  }
+});
+test('invalid database scope does not crash or write to fallback storage', async () => {
+  const other = await boot({ DB_PROVIDER: 'invalid', DB_WORKSPACE_KEY: '../bad', SUPABASE_TABLE: 'invalid table' });
+  try {
+    assert.equal((await fetch(other.url + '/')).status, 200);
+    assert.equal((await fetch(other.url + '/api/health')).status, 200);
+    const login = await fetch(other.url + '/api/auth/login', { method: 'POST', headers: json, body: JSON.stringify({username, password}) });
+    assert.equal(login.status, 200);
+    const headers = { ...json, Cookie: login.headers.get('set-cookie').split(';')[0] };
+    const db = await (await fetch(other.url + '/api/db/status', { headers })).json();
+    assert.equal(db.activeProvider, 'browser-only');
+    assert.equal(db.scopeError, true);
+    assert.equal(db.localServerReady, false);
+    const write = await fetch(other.url + '/api/db/state', { method: 'PUT', headers, body: JSON.stringify(payload) });
+    assert.equal(write.status, 503);
+  } finally {
+    other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
+  }
+});
+test('short new administrator password fails closed even with legacy credentials', async () => {
+  const other = await boot({ SUPER_ADMIN_USERNAME: username, SUPER_ADMIN_PASSWORD: 'short' });
+  try {
+    assert.equal((await fetch(other.url + '/')).status, 200);
+    assert.equal((await fetch(other.url + '/api/health')).status, 503);
+    assert.equal((await fetch(other.url + '/api/auth/setup', { method: 'POST', headers: json, body: '{}' })).status, 403);
+    assert.equal((await fetch(other.url + '/api/auth/login', { method: 'POST', headers: json, body: JSON.stringify({username, password}) })).status, 503);
+  } finally {
+    other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
   }
 });
