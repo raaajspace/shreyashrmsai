@@ -75,6 +75,12 @@ const PROVIDER_CARDS: Array<{
   icon: typeof Database;
 }> = [
   {
+    id: 'mysql',
+    label: 'Hostinger MySQL',
+    subtitle: 'Use the MySQL database assigned to this Hostinger Web App. The server reads DATABASE_URL; no credentials enter the browser.',
+    icon: Database,
+  },
+  {
     id: 'supabase',
     label: 'Supabase (PostgreSQL)',
     subtitle: 'Connect via Hostinger / server env vars (SUPABASE_URL + server-only secret or legacy service-role key).',
@@ -129,7 +135,7 @@ export function SettingsDatabaseTab({
 
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
-  const activeServerProvider: 'supabase' | 'local-server' | 'custom-rest' =
+  const activeServerProvider: 'mysql' | 'supabase' | 'local-server' | 'custom-rest' =
     prefs.preferredMode === 'browser-only' ? 'local-server' : prefs.preferredMode;
 
   const loadStatus = async () => {
@@ -137,10 +143,10 @@ export function SettingsDatabaseTab({
     try {
       const status = await fetchServerDbStatus(prefs.workspaceKey);
       setServerStatus(status);
-      if (prefs.workspaceKey !== status.workspaceKey || prefs.tableName !== status.supabaseTable ||
+      if (prefs.workspaceKey !== status.workspaceKey || prefs.tableName !== status.tableName ||
           (prefs.preferredMode !== 'browser-only' && prefs.preferredMode !== status.activeProvider)) {
-        onUpdatePrefs({ ...prefs, workspaceKey: status.workspaceKey, tableName: status.supabaseTable,
-          preferredMode: prefs.preferredMode === 'browser-only' ? 'browser-only' : status.activeProvider, autoSync: false });
+        onUpdatePrefs({ ...prefs, workspaceKey: status.workspaceKey, tableName: status.tableName,
+          preferredMode: prefs.preferredMode === 'browser-only' ? 'browser-only' : status.activeProvider, autoSync: false, lastSyncedAt: undefined, lastSyncDirection: undefined });
       }
     } catch {
       setServerStatus(null);
@@ -186,7 +192,7 @@ export function SettingsDatabaseTab({
 
   const handlePushToDatabase = async () => {
     if (prefs.preferredMode === 'browser-only') {
-      showNotice('err', 'Select Supabase, Hostinger Server Storage, or Custom REST to push data.');
+      showNotice('err', 'Select Hostinger MySQL or another configured server database to push data.');
       return;
     }
     if (!window.confirm('Push the entire local workspace to the configured database? This may replace its existing snapshot. Back up both copies first.')) return;
@@ -198,6 +204,7 @@ export function SettingsDatabaseTab({
         workspaceKey: prefs.workspaceKey,
         tableName: prefs.tableName,
         snapshot,
+        expectedUpdatedAt: prefs.lastSyncedAt ?? null,
       });
       onUpdatePrefs({
         ...prefs,
@@ -216,7 +223,7 @@ export function SettingsDatabaseTab({
 
   const handlePullFromDatabase = async () => {
     if (prefs.preferredMode === 'browser-only') {
-      showNotice('err', 'Select Supabase, Hostinger Server Storage, or Custom REST to pull data.');
+      showNotice('err', 'Select Hostinger MySQL or another configured server database to pull data.');
       return;
     }
     if (!window.confirm('Pull the remote workspace and replace matching local records? Export a local backup first.')) return;
@@ -373,9 +380,11 @@ export function SettingsDatabaseTab({
     }
   };
 
+  const guideProvider = prefs.preferredMode === 'browser-only' ? 'mysql' : activeServerProvider;
+  const mysqlGuide = guideProvider === 'mysql';
   const sqlSnippet = buildSupabaseSetupSql(prefs.tableName);
   const envSnippet = buildHostingerEnvSnippet({
-    provider: prefs.preferredMode === 'browser-only' ? 'supabase' : activeServerProvider,
+    provider: guideProvider,
     tableName: prefs.tableName,
   });
 
@@ -415,7 +424,7 @@ export function SettingsDatabaseTab({
               Database Connection &amp; Self-Hosting Sync
             </h2>
             <p className="mt-1 text-[13.5px] text-[#5f6368]">
-              Connect Supabase (PostgreSQL), Hostinger Server Storage, or a Custom REST endpoint after deploying. Credentials stay safely in your server environment variables — never exposed in the browser.
+              Connect Hostinger MySQL, Supabase (PostgreSQL), Hostinger Server Storage, or a Custom REST endpoint after deploying. Credentials stay safely in your server environment variables — never exposed in the browser.
             </p>
           </div>
           <button
@@ -431,21 +440,23 @@ export function SettingsDatabaseTab({
 
         {serverStatus?.scopeError && (
           <p role="alert" className="mt-4 rounded-xl bg-[#fff5f5] p-3 text-sm text-[#b3261e]">
-            Database synchronization is disabled. Check DB_PROVIDER, DB_WORKSPACE_KEY and SUPABASE_TABLE in Hostinger.
+            Database synchronization is disabled. Check DB_PROVIDER, DB_WORKSPACE_KEY and the provider's table name in Hostinger.
           </p>
         )}
         {serverStatus?.activeProvider === 'browser-only' && !serverStatus.scopeError && (
           <p className="mt-4 rounded-xl bg-[#f0f4f9] p-3 text-sm text-[#444746]">
-            The application is running without a server database. After connecting Supabase in Hostinger, set DB_PROVIDER=supabase, restart, refresh this page and select Supabase.
+            The application is running without a server database. After adding Hostinger MySQL, set DB_PROVIDER=mysql, restart, refresh this page and select Hostinger MySQL.
           </p>
         )}
         {/* Provider Cards */}
-        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           {PROVIDER_CARDS.map((card) => {
             const Icon = card.icon;
             const selected = prefs.preferredMode === card.id;
             const envReady =
-              card.id === 'supabase'
+              card.id === 'mysql'
+                ? serverStatus?.mysqlConfigured
+                : card.id === 'supabase'
                 ? serverStatus?.supabaseConfigured
                 : card.id === 'custom-rest'
                   ? serverStatus?.customRestConfigured
@@ -459,7 +470,7 @@ export function SettingsDatabaseTab({
                 type="button"
                 disabled={card.id !== 'browser-only' && (!serverStatus || card.id !== serverStatus.activeProvider)}
                 onClick={() => {
-                  onUpdatePrefs({ ...prefs, preferredMode: card.id, autoSync: false });
+                  onUpdatePrefs({ ...prefs, preferredMode: card.id, autoSync: false, lastSyncedAt: undefined, lastSyncDirection: undefined });
                   setTestResult(null);
                 }}
                 className={`flex flex-col justify-between rounded-[16px] border p-4 text-left transition-colors ${
@@ -556,7 +567,7 @@ export function SettingsDatabaseTab({
                 className="mt-1 h-9 w-full rounded-xl border border-[#d6dce4] bg-white px-3 font-mono text-[13px] outline-none focus:border-[#0b57d0]"
               />
               <p className="mt-1 text-[11.5px] text-[#5f6368]">
-                Matches <code className="font-mono">SUPABASE_TABLE</code> in your server config.
+                Matches <code className="font-mono">{prefs.preferredMode === 'mysql' ? 'MYSQL_TABLE' : 'SUPABASE_TABLE'}</code> in your server config.
               </p>
             </div>
 
@@ -566,11 +577,12 @@ export function SettingsDatabaseTab({
               </label>
               <label className="mt-1 flex h-9 cursor-pointer items-center justify-between rounded-xl border border-[#d6dce4] bg-white px-3">
                 <span className="text-[13px] font-medium text-[#1f1f1f]">
-                  {prefs.autoSync ? 'Enabled (debounced)' : 'Manual Push / Pull'}
+                  {prefs.preferredMode === 'mysql' ? 'Manual Push / Pull (conflict-protected)' : prefs.autoSync ? 'Enabled (debounced)' : 'Manual Push / Pull'}
                 </span>
                 <input
                   type="checkbox"
-                  checked={prefs.autoSync}
+                  checked={prefs.autoSync && prefs.preferredMode !== 'mysql'}
+                  disabled={prefs.preferredMode === 'mysql'}
                   onChange={(e) => { if (!e.target.checked || window.confirm('Enable automatic full-workspace writes? Back up first and use only one editing device at a time.')) onUpdatePrefs({ ...prefs, autoSync: e.target.checked }); }}
                   className="h-4 w-4 accent-[#0b57d0]"
                 />
@@ -649,7 +661,7 @@ export function SettingsDatabaseTab({
       <section className="rounded-[20px] border border-[#e5e8ec] bg-white p-6 space-y-5">
         <div>
           <h3 className="font-display text-[17px] font-semibold text-[#1f1f1f]">
-            Hostinger + Supabase Deployment Setup
+            {mysqlGuide ? 'Hostinger MySQL Deployment Setup' : 'Hostinger + Supabase Deployment Setup'}
           </h3>
           <p className="mt-1 text-[13.5px] text-[#5f6368]">
             Follow these 3 steps after uploading this site to Hostinger so your live database stays securely connected on the server.
@@ -657,7 +669,12 @@ export function SettingsDatabaseTab({
         </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* SQL Table Script */}
+          {mysqlGuide ? (
+            <div className="rounded-[16px] border border-[#e5e8ec] bg-[#f8fafd] p-4 space-y-2">
+              <p className="text-[13.5px] font-semibold text-[#1f1f1f]">1. Create or assign Hostinger MySQL</p>
+              <p className="text-[12px] text-[#5f6368]">In Hostinger, open Databases → Hostinger MySQL → Create (or Assign from plan). Hostinger adds DATABASE_URL automatically. After redeploying, select MySQL and click Test Connection. The workspace table is created automatically, without replacing existing data.</p>
+            </div>
+          ) : (
           <div className="flex flex-col rounded-[16px] border border-[#e5e8ec] bg-[#f8fafd] p-4">
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -691,6 +708,7 @@ export function SettingsDatabaseTab({
             </pre>
           </div>
 
+          )}
           {/* Hostinger Environment Variables */}
           <div className="flex flex-col rounded-[16px] border border-[#e5e8ec] bg-[#f8fafd] p-4">
             <div className="flex items-center justify-between gap-2">

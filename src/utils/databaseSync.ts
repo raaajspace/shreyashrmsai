@@ -12,12 +12,14 @@ export const DEFAULT_DB_SYNC_PREFS: DatabaseSyncPreferences = {
 
 export interface ServerDatabaseStatus {
   workspaceKey: string;
-  activeProvider: 'supabase' | 'local-server' | 'custom-rest' | 'browser-only';
+  activeProvider: 'mysql' | 'supabase' | 'local-server' | 'custom-rest' | 'browser-only';
   scopeError: boolean;
   configuredEnvProvider: string;
   supabaseConfigured: boolean;
   supabaseHost: string | null;
   supabaseTable: string;
+  tableName: string;
+  mysqlConfigured: boolean;
   customRestConfigured: boolean;
   customRestHost: string | null;
   localServerReady: boolean;
@@ -51,6 +53,7 @@ export function loadDatabaseSyncPrefs(): DatabaseSyncPreferences {
       ...parsed,
       // Require an explicit opt-in each authenticated dashboard session.
       autoSync: false,
+      ...(parsed.preferredMode === 'mysql' ? { lastSyncedAt: undefined, lastSyncDirection: undefined } : {}),
       workspaceKey: sanitizeWorkspaceKey(parsed.workspaceKey || DEFAULT_DB_SYNC_PREFS.workspaceKey),
       tableName: sanitizeTableName(parsed.tableName || DEFAULT_DB_SYNC_PREFS.tableName),
     };
@@ -93,7 +96,7 @@ export async function fetchServerDbStatus(workspaceKey: string): Promise<ServerD
 }
 
 export async function testServerDbConnection(params: {
-  provider: 'supabase' | 'local-server' | 'custom-rest';
+  provider: 'mysql' | 'supabase' | 'local-server' | 'custom-rest';
   workspaceKey: string;
   tableName: string;
 }): Promise<DatabaseTestResult> {
@@ -114,10 +117,11 @@ export async function testServerDbConnection(params: {
 }
 
 export async function pushWorkspaceToDatabase(params: {
-  provider: 'supabase' | 'local-server' | 'custom-rest';
+  provider: 'mysql' | 'supabase' | 'local-server' | 'custom-rest';
   workspaceKey: string;
   tableName: string;
   snapshot: WorkspaceSnapshotPayload;
+  expectedUpdatedAt?: string | null;
 }): Promise<{ ok: boolean; updatedAt: string; provider: string; bytes: number }> {
   const res = await fetch('/api/db/state', {
     method: 'PUT',
@@ -127,6 +131,7 @@ export async function pushWorkspaceToDatabase(params: {
       workspaceKey: sanitizeWorkspaceKey(params.workspaceKey),
       tableName: sanitizeTableName(params.tableName),
       snapshot: params.snapshot,
+      ...(params.provider === 'mysql' ? { expectedUpdatedAt: params.expectedUpdatedAt ?? null } : {}),
     }),
   });
   const json = (await readApiJson(res)) as {
@@ -148,7 +153,7 @@ export async function pushWorkspaceToDatabase(params: {
 }
 
 export async function pullWorkspaceFromDatabase(params: {
-  provider: 'supabase' | 'local-server' | 'custom-rest';
+  provider: 'mysql' | 'supabase' | 'local-server' | 'custom-rest';
   workspaceKey: string;
   tableName: string;
 }): Promise<{ found: boolean; updatedAt?: string; snapshot?: WorkspaceSnapshotPayload }> {
@@ -177,7 +182,7 @@ export async function pullWorkspaceFromDatabase(params: {
 }
 
 export async function wipeWorkspaceInDatabase(params: {
-  provider: 'supabase' | 'local-server' | 'custom-rest';
+  provider: 'mysql' | 'supabase' | 'local-server' | 'custom-rest';
   workspaceKey: string;
   tableName: string;
 }): Promise<void> {
@@ -217,10 +222,18 @@ CREATE INDEX IF NOT EXISTS idx_${safeTable}_updated_at
 }
 
 export function buildHostingerEnvSnippet(params: {
-  provider: 'supabase' | 'local-server' | 'custom-rest';
+  provider: 'mysql' | 'supabase' | 'local-server' | 'custom-rest';
   tableName: string;
 }): string {
   const safeTable = sanitizeTableName(params.tableName);
+  if (params.provider === 'mysql') {
+    return `# Hostinger → Databases → Hostinger MySQL → Create / Assign
+# DATABASE_URL is supplied automatically. Keep it private.
+# Retain the existing APP_URL and administrator credentials.
+DB_PROVIDER=mysql
+DB_WORKSPACE_KEY=shreyas-test
+MYSQL_TABLE=${safeTable}`;
+  }
   if (params.provider === 'supabase') {
     return `# Add these inside Hostinger hPanel -> Node.js -> Environment Variables
 NODE_ENV=production

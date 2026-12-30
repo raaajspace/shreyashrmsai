@@ -608,7 +608,7 @@ export interface AppSettingsExpanded extends AppSettings {
   defaults: WorkspaceDefaults;
 }
 
-export type DatabaseProviderMode = 'supabase' | 'local-server' | 'custom-rest' | 'browser-only';
+export type DatabaseProviderMode = 'mysql' | 'supabase' | 'local-server' | 'custom-rest' | 'browser-only';
 
 export interface DatabaseSyncPreferences {
   preferredMode: DatabaseProviderMode;

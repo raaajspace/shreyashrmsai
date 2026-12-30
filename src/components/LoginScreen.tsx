@@ -50,8 +50,8 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     if (!trimmedUser) {
       nextUserError = 'Enter a username';
     }
-    if (!/^[0-9]{4}$/.test(trimmedCode)) {
-      nextCodeError = 'Enter your four-digit passcode';
+    if (!trimmedCode || trimmedCode.length > 256) {
+      nextCodeError = 'Enter your passcode or password';
     }
 
     if (nextUserError || nextCodeError) {
@@ -158,14 +158,14 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
                   className="font-display text-[32px] font-medium leading-[1.18] tracking-[-0.025em] text-[#1f1f1f] sm:text-[36px]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Super Admin Sign in
+                  Administrator Sign in
                 </h1>
 
                 <p className="mt-3 max-w-[32ch] text-[15px] leading-[1.55] text-[#444746]">
-                  Sign in using your Super Admin username and four-digit passcode.
+                  Sign in with your administrator username. Super Admin uses a four-digit passcode; additional admins use their assigned password.
                 </p>
                 <p className="mt-6 text-[13px] text-[#5f6368]">
-                  Employee and limited-admin sign-ins are disabled during the secure rollout.
+                  Employee and restricted-role sign-ins are disabled during the secure rollout.
                 </p>
               </div>
             </motion.div>
@@ -186,7 +186,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
               <div className="flex flex-col gap-5 pt-1 md:pt-2">
                 <OutlinedField
                   inputRef={usernameInputRef}
-                  label="Super Admin Username"
+                  label="Administrator Username"
                   name="username"
                   autoComplete="username"
                   spellCheck={false}
@@ -202,19 +202,17 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
 
                 <OutlinedField
                   inputRef={passcodeInputRef}
-                  label="4-digit Super Admin Passcode"
+                  label="Passcode or Password"
                   name="passcode"
                   type={showPasscode ? 'text' : 'password'}
                   autoComplete="current-password"
-                  inputMode="numeric"
-                  pattern="[0-9]{4}"
-                  maxLength={4}
+                  maxLength={256}
                   value={passcode}
                   disabled={submitting}
                   error={passcodeError}
                   className={showPasscode ? 'tabular-nums tracking-[0.08em]' : 'tracking-[0.2em]'}
                   onChange={(e) => {
-                    setPasscode(e.target.value.replace(/[^0-9]/g, '').slice(0, 4));
+                    setPasscode(e.target.value.slice(0, 256));
                     if (passcodeError) setPasscodeError('');
                   }}
                   trailing={

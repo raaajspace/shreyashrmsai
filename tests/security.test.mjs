@@ -32,7 +32,7 @@ async function boot(extra = {}) {
       HRMS_ADMIN_USERNAME: username, HRMS_ADMIN_PASSWORD: password, HRMS_ADMIN_DISPLAY_NAME: 'QA Admin',
       HRMS_WORKSPACE_KEY: workspace, DB_PROVIDER: 'local', SUPABASE_TABLE: table, HRMS_DATA_DIR: directory,
       GEMINI_API_KEY: '', SUPABASE_URL: '', SUPABASE_SECRET_KEY: '', SUPABASE_SERVICE_ROLE_KEY: '',
-      DB_CUSTOM_REST_URL: '', DB_CUSTOM_REST_TOKEN: '', ...extra },
+      DB_CUSTOM_REST_URL: '', DB_CUSTOM_REST_TOKEN: '', DATABASE_URL: '', MYSQL_TABLE: '', ...extra },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -60,7 +60,7 @@ test('production SPA is served, API rejects unauthenticated and forged sessions'
   assert.equal((await req('/')).status, 200);
   assert.equal((await req('/api/health')).status, 200);
   for (const [path, method] of [
-    ['/api/auth/session', 'GET'], ['/api/db/status', 'GET'], ['/api/db/state', 'GET'],
+    ['/api/auth/session', 'GET'], ['/api/admins', 'GET'], ['/api/admins', 'POST'], ['/api/db/status', 'GET'], ['/api/db/state', 'GET'],
     ['/api/db/test', 'POST'], ['/api/db/state', 'PUT'], ['/api/db/state', 'DELETE'],
     ['/api/scan-resume', 'POST'], ['/api/scan-insurance', 'POST'], ['/api/ai-generate', 'POST'],
     ['/api/ai-generate-image', 'POST'],
@@ -152,6 +152,8 @@ test('fresh deployment with no database starts and signs in using new env names'
     const db = await (await fetch(other.url + '/api/db/status', { headers })).json();
     assert.equal(db.activeProvider, 'browser-only');
     assert.equal(db.scopeError, false);
+    assert.equal((await (await fetch(other.url + '/api/admins', { headers })).json()).configured, false);
+    assert.equal((await fetch(other.url + '/api/admins', { method: 'POST', headers, body: '{}' })).status, 503);
     assert.equal((await fetch(other.url + '/api/db/state', { headers })).status, 503);
   } finally {
     other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
@@ -216,5 +218,33 @@ test('long, short, and whitespace-padded configured passcodes fail closed', asyn
     } finally {
       other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
     }
+  }
+});
+
+test('MySQL provider without URL starts safely, requires auth and refuses fallback writes', async () => {
+  const other = await boot({ DB_PROVIDER: 'mysql', MYSQL_TABLE: 'hrms_mysql_qa' });
+  try {
+    assert.equal((await fetch(other.url + '/')).status, 200);
+    assert.equal((await fetch(other.url + '/api/db/state')).status, 401);
+    const login = await fetch(other.url + '/api/auth/login', { method: 'POST', headers: json, body: JSON.stringify({username, password}) });
+    assert.equal(login.status, 200);
+    const headers = { ...json, Cookie: login.headers.get('set-cookie').split(';')[0] };
+    const status = await (await fetch(other.url + '/api/db/status', { headers })).json();
+    assert.equal(status.activeProvider, 'mysql');
+    assert.equal(status.tableName, 'hrms_mysql_qa');
+    assert.equal(status.mysqlConfigured, false);
+    const body = { provider: 'mysql', workspaceKey: workspace, tableName: 'hrms_mysql_qa' };
+    const connect = await fetch(other.url + '/api/db/test', { method: 'POST', headers, body: JSON.stringify(body) });
+    assert.equal(connect.status, 503);
+    assert.match((await connect.json()).message, /DATABASE_URL/);
+    const wrong = await fetch(other.url + '/api/db/test', { method: 'POST', headers, body: JSON.stringify({...body, workspaceKey: 'other'}) });
+    assert.equal(wrong.status, 403);
+    const write = await fetch(other.url + '/api/db/state', { method: 'PUT', headers, body: JSON.stringify({
+      ...body, snapshot: { schemaVersion: 1, workspaceKey: workspace, data: {} }
+    }) });
+    assert.equal(write.status, 503);
+    assert.equal((await fetch(other.url + '/api/db/state', { headers })).status, 503);
+  } finally {
+    other.proc.kill(); await once(other.proc, 'exit'); await rm(other.directory, { recursive: true, force: true });
   }
 });
