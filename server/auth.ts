@@ -1,6 +1,8 @@
 import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { Express, Request, Response, NextFunction } from 'express';
 import express from 'express';
+import type { PermissionKey } from '../src/types/employee.ts';
+import { parsePermissions } from '../src/utils/rolePermissions.ts';
 import type { AdminStore } from './adminStore.ts';
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
@@ -10,7 +12,7 @@ const PIN_RE = /^[0-9]{4}$/;
 const USER_RE = /^[a-z0-9][a-z0-9_.-]{2,63}$/;
 const TOKEN_RE = /^[a-f0-9]{64}$/;
 const REQUEST_HEADER = 'ShreyasHRMS';
-type AdminSession = { username: string; displayName: string; roleName: 'Super Admin' | 'Full Access Admin'; permissions: null; kind: 'admin' };
+type AdminSession = { username: string; displayName: string; roleName: string; permissions: PermissionKey[] | null; kind: 'admin' };
 type StoredSession = { expiresAt: number; identity: AdminSession; revision?: string };
 type Counter = { count: number; until: number };
 
@@ -52,7 +54,7 @@ export function installAdminAuth(app: Express, production: boolean, store: Admin
     const key = tokenKey(token);
     const entry = sessions.get(key);
     if (!entry || entry.expiresAt <= Date.now()) { sessions.delete(key); return null; }
-    if (entry.identity.roleName !== 'Super Admin') {
+    if (entry.identity.permissions !== null) {
       // Recheck persisted account state every protected request so revoking
       // an account also invalidates sessions across workers and browsers.
       const current = await store?.find(entry.identity.username);
@@ -91,7 +93,7 @@ export function installAdminAuth(app: Express, production: boolean, store: Admin
     } catch { res.status(503).json({ error: 'Unable to verify the administrator account.' }); }
   }
   function requireOwner(_req: Request, res: Response, next: NextFunction) {
-    if (res.locals.adminIdentity?.roleName !== 'Super Admin') {
+    if (res.locals.adminIdentity?.permissions !== null || res.locals.adminIdentity?.username !== username) {
       res.status(403).json({ error: 'Only the Super Admin can manage administrator accounts.' }); return;
     }
     next();
@@ -116,8 +118,8 @@ export function installAdminAuth(app: Express, production: boolean, store: Admin
   app.get('/api/health', (_req, res) => res.status(configured ? 200 : 503).json({ ok: configured }));
   app.get('/api/auth/status', (_req, res) => res.json({
     authConfigured: configured, productionMode: production, minPasswordLength: 4, passcodeLength: 4,
-    registrationEnabled: false, employeeLoginEnabled: false, limitedAdminLoginEnabled: false,
-    fullAdminLoginEnabled: configured && Boolean(store),
+    registrationEnabled: false, employeeLoginEnabled: false, limitedAdminLoginEnabled: configured && Boolean(store),
+    fullAdminLoginEnabled: false,
   }));
   app.post('/api/auth/setup', (_req, res) => res.status(403).json({ error: 'Public Super Admin registration is disabled. Configure the administrator in server environment variables.' }));
   app.get('/api/auth/session', requireAdmin, (_req, res) => res.json({ session: res.locals.adminIdentity }));
@@ -133,7 +135,7 @@ export function installAdminAuth(app: Express, production: boolean, store: Admin
       res.set('Retry-After', String(retryAfter)).status(429).json({ error: 'Too many incorrect sign-in attempts. Try again after the temporary lockout (up to one hour).' }); return;
     }
     if (busy) { res.set('Retry-After', '1').status(429).json({ error: 'A sign-in attempt is in progress. Try again shortly.' }); return; }
-    if (!USER_RE.test(login) || (group === 'owner' ? !PIN_RE.test(pass) : (pass.length < 16 || pass.length > 256))) {
+    if (!USER_RE.test(login) || !PIN_RE.test(pass)) {
       recordFailedAttempt(group); res.status(401).json({ error: 'Invalid credentials.' }); return;
     }
     busy = true;
@@ -145,15 +147,15 @@ export function installAdminAuth(app: Express, production: boolean, store: Admin
         if (login === username && timingSafeEqual(expected, actual)) identity = owner;
       } else {
         const account = await store?.find(login);
-        const valid = account && TOKEN_RE.test(account.salt) && /^[a-f0-9]{128}$/.test(account.hash);
+        const valid = account && account.roleName && account.roleName.toLowerCase() !== 'super admin' && parsePermissions(account.permissions) && TOKEN_RE.test(account.salt) && /^[a-f0-9]{128}$/.test(account.hash);
         const actual = await hashPassword(pass, valid ? Buffer.from(account.salt, 'hex') : salt);
         if (valid && timingSafeEqual(Buffer.from(account.hash, 'hex'), actual)) {
-          identity = { username: account.username, displayName: account.displayName, roleName: 'Full Access Admin', permissions: null, kind: 'admin' };
+          identity = { username: account.username, displayName: account.displayName, roleName: account.roleName!, permissions: account.permissions!, kind: 'admin' };
           revision = account.revision;
         }
       }
       if (!identity) { recordFailedAttempt(group); res.status(401).json({ error: 'Invalid credentials.' }); return; }
-      attempts.delete(group);
+      if (group === 'owner') attempts.delete(group);
       revoke(req);
       const now = Date.now();
       for (const [key, value] of sessions) if (value.expiresAt <= now) sessions.delete(key);
@@ -174,25 +176,37 @@ export function installAdminAuth(app: Express, production: boolean, store: Admin
     try { res.json({ configured: true, owner, admins: (await store.list()).filter(a => a.username !== username) }); }
     catch { res.status(503).json({ error: 'Administrator database unavailable. Test your MySQL connection.' }); }
   });
-  app.post('/api/admins', async (req, res) => {
+  async function saveAccount(req: Request, res: Response, editing: boolean) {
     if (!store) { res.status(503).json({ error: 'Connect Hostinger MySQL before adding admins.' }); return; }
-    const login = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    const login = String(editing ? req.params.username : req.body?.username ?? '').trim().toLowerCase();
     const name = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+    const roleName = typeof req.body?.roleName === 'string' ? req.body.roleName.trim() : '';
     const pass = typeof req.body?.password === 'string' ? req.body.password : '';
+    const permissions = parsePermissions(req.body?.permissions);
     if (!USER_RE.test(login) || login === username || !name || name.length > 100 ||
-        pass.length < 16 || pass.length > 256 || req.body?.fullAccessConfirmed !== true) {
-      res.status(400).json({ error: 'Use a unique username (3–64 characters), display name, password of 16–256 characters, and confirm full access.' }); return;
+        !roleName || roleName.length > 100 || roleName.toLowerCase() === 'super admin' ||
+        (!editing || pass) && !PIN_RE.test(pass) || !permissions) {
+      res.status(400).json({ error: 'Enter a unique username, custom role, four-digit PIN and at least one allowed permission.' }); return;
     }
     try {
-      const newSalt = randomBytes(32);
-      const hash = await hashPassword(pass, newSalt);
-      const account = { username: login, displayName: name, createdAt: new Date().toISOString() };
-      if (!await store.add({ ...account, salt: newSalt.toString('hex'), hash: hash.toString('hex'), revision: randomBytes(32).toString('hex') })) {
-        res.status(409).json({ error: 'That username already exists.' }); return;
+      const old = editing ? await store.find(login) : null;
+      if (editing && !old) { res.status(404).json({error:'Administrator not found.'}); return; }
+      if (editing && !parsePermissions(old?.permissions) && !PIN_RE.test(pass)) {
+        res.status(400).json({error:'Set a new four-digit PIN to activate this legacy account.'}); return;
       }
-      res.status(201).json({ admin: account });
-    } catch { res.status(503).json({ error: 'Unable to create administrator. Check the MySQL connection.' }); }
-  });
+      const newSalt = pass ? randomBytes(32) : Buffer.from(old!.salt, 'hex');
+      const hash = pass ? (await hashPassword(pass, newSalt)).toString('hex') : old!.hash;
+      const account = { username: login, displayName: name, roleName, permissions, createdAt: old?.createdAt ?? new Date().toISOString() };
+      const stored = {...account, salt: newSalt.toString('hex'), hash, revision: randomBytes(32).toString('hex')};
+      if (!(editing ? await store.update(stored) : await store.add(stored))) {
+        res.status(409).json({ error: 'Account was changed or that username already exists.' }); return;
+      }
+      for (const [key, entry] of sessions) if (entry.identity.username === login) sessions.delete(key);
+      res.status(editing ? 200 : 201).json({ admin: account });
+    } catch { res.status(503).json({ error: 'Unable to save administrator. Check the MySQL connection.' }); }
+  }
+  app.post('/api/admins', (req, res) => void saveAccount(req, res, false));
+  app.put('/api/admins/:username', (req, res) => void saveAccount(req, res, true));
   app.delete('/api/admins/:username', async (req, res) => {
     if (!store) { res.status(503).json({ error: 'Administrator database unavailable.' }); return; }
     const login = req.params.username.toLowerCase();

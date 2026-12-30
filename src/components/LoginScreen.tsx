@@ -50,8 +50,8 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
     if (!trimmedUser) {
       nextUserError = 'Enter a username';
     }
-    if (!trimmedCode || trimmedCode.length > 256) {
-      nextCodeError = 'Enter your passcode or password';
+    if (!/^[0-9]{4}$/.test(trimmedCode)) {
+      nextCodeError = 'Enter your four-digit passcode';
     }
 
     if (nextUserError || nextCodeError) {
@@ -162,10 +162,10 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
                 </h1>
 
                 <p className="mt-3 max-w-[32ch] text-[15px] leading-[1.55] text-[#444746]">
-                  Sign in with your administrator username. Super Admin uses a four-digit passcode; additional admins use their assigned password.
+                  Sign in with your administrator username and four-digit passcode.
                 </p>
                 <p className="mt-6 text-[13px] text-[#5f6368]">
-                  Employee and restricted-role sign-ins are disabled during the secure rollout.
+                  Administrator access is determined by the assigned role and permissions.
                 </p>
               </div>
             </motion.div>
@@ -202,17 +202,19 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
 
                 <OutlinedField
                   inputRef={passcodeInputRef}
-                  label="Passcode or Password"
+                  label="4-digit passcode"
                   name="passcode"
                   type={showPasscode ? 'text' : 'password'}
                   autoComplete="current-password"
-                  maxLength={256}
+                  inputMode="numeric"
+                  pattern="[0-9]{4}"
+                  maxLength={4}
                   value={passcode}
                   disabled={submitting}
                   error={passcodeError}
                   className={showPasscode ? 'tabular-nums tracking-[0.08em]' : 'tracking-[0.2em]'}
                   onChange={(e) => {
-                    setPasscode(e.target.value.slice(0, 256));
+                    setPasscode(e.target.value.replace(/[^0-9]/g, '').slice(0, 4));
                     if (passcodeError) setPasscodeError('');
                   }}
                   trailing={

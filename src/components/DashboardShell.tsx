@@ -1,3 +1,5 @@
+import { workspaceStorage } from '../utils/workspaceStorage';
+import { createScopedPatch, type ScopePatch } from '../utils/roleScope';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Building2, ChevronRight, Database, Lock, LogOut, Menu, Search } from 'lucide-react';
@@ -162,11 +164,12 @@ interface DashboardShellProps {
   roleName: string;
   permissions: PermissionKey[] | null;
   onSignOut: () => void;
+  scoped?: {workspaceKey:string;updatedAt:string;save:(patch:ScopePatch)=>Promise<void>;reload:()=>Promise<void>};
 }
 
 function loadEmployees(): Employee[] {
   try {
-    const raw = window.localStorage.getItem(EMP_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(EMP_STORAGE_KEY);
     if (raw !== null) {
       const parsed = JSON.parse(raw) as unknown;
       if (Array.isArray(parsed)) {
@@ -181,7 +184,7 @@ function loadEmployees(): Employee[] {
 
 function loadInvites(): InviteRecord[] {
   try {
-    const raw = window.localStorage.getItem(INVITES_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(INVITES_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as InviteRecord[];
       if (Array.isArray(parsed)) return parsed;
@@ -194,7 +197,7 @@ function loadInvites(): InviteRecord[] {
 
 function loadSettings(): AppSettings {
   try {
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(SETTINGS_STORAGE_KEY);
     if (raw !== null) {
       const parsed = JSON.parse(raw) as Partial<AppSettings>;
       return {
@@ -217,7 +220,7 @@ function loadSettings(): AppSettings {
 
 function loadFestivals(): Festival[] {
   try {
-    const raw = window.localStorage.getItem(FESTIVALS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(FESTIVALS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Festival[];
       if (Array.isArray(parsed)) return parsed;
@@ -230,7 +233,7 @@ function loadFestivals(): Festival[] {
 
 function loadReminders(): AdminReminder[] {
   try {
-    const raw = window.localStorage.getItem(REMINDERS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(REMINDERS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as AdminReminder[];
       if (Array.isArray(parsed)) return parsed;
@@ -243,7 +246,7 @@ function loadReminders(): AdminReminder[] {
 
 function loadReadNotifs(): string[] {
   try {
-    const raw = window.localStorage.getItem(READ_NOTIFS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(READ_NOTIFS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as string[];
       if (Array.isArray(parsed)) return parsed;
@@ -256,7 +259,7 @@ function loadReadNotifs(): string[] {
 
 function loadJsonArray<T>(key: string, fallback: () => T[]): T[] {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = workspaceStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw) as T[];
       if (Array.isArray(parsed)) return parsed;
@@ -269,7 +272,7 @@ function loadJsonArray<T>(key: string, fallback: () => T[]): T[] {
 
 function loadPayrollDrafts(): Record<string, PayrollDraftRow> {
   try {
-    const raw = window.localStorage.getItem(PAYROLL_DRAFTS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(PAYROLL_DRAFTS_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -284,7 +287,7 @@ function loadPayrollDrafts(): Record<string, PayrollDraftRow> {
 
 function loadWorkspaceDefaults(): WorkspaceDefaults {
   try {
-    const raw = window.localStorage.getItem(WORKSPACE_DEFAULTS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(WORKSPACE_DEFAULTS_STORAGE_KEY);
     if (raw) {
       return { ...DEFAULT_WORKSPACE_DEFAULTS, ...(JSON.parse(raw) as Partial<WorkspaceDefaults>) };
     }
@@ -296,7 +299,7 @@ function loadWorkspaceDefaults(): WorkspaceDefaults {
 
 function loadPayslipTemplate(): PayslipTemplateConfig {
   try {
-    const raw = window.localStorage.getItem(PAYSLIP_TEMPLATE_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(PAYSLIP_TEMPLATE_STORAGE_KEY);
     if (raw) {
       return {
         ...DEFAULT_PAYSLIP_TEMPLATE,
@@ -429,6 +432,7 @@ export function DashboardShell({
   roleName,
   permissions,
   onSignOut,
+  scoped,
 }: DashboardShellProps) {
   const [employees, setEmployees] = useState<Employee[]>(() => loadEmployees());
   const [invites, setInvites] = useState<InviteRecord[]>(() => loadInvites());
@@ -503,7 +507,7 @@ export function DashboardShell({
   const [universalSearchOpen, setUniversalSearchOpen] = useState(false);
   const [selectedCompanyFilter, setSelectedCompanyFilter] = useState<string>(() => {
     try {
-      return window.localStorage.getItem(ACTIVE_COMPANY_STORAGE_KEY) || 'ALL';
+      return workspaceStorage.getItem(ACTIVE_COMPANY_STORAGE_KEY) || 'ALL';
     } catch {
       return 'ALL';
     }
@@ -567,16 +571,14 @@ export function DashboardShell({
   const allowedViewIds = permissions
     ? (() => {
         const set = new Set<string>();
-        if (hasPermission(permissions, 'galaxy.view')) set.add('galaxy');
-        if (hasPermission(permissions, 'squad.view')) {
+        if (hasPermission(permissions, 'galaxy.view') || hasPermission(permissions,'galaxy.reminders')) set.add('galaxy');
+        if (['squad.view','squad.edit','squad.export','squad.exitInitiate','profile.viewPersonal','profile.editPersonal','profile.documents','profile.assets','profile.revisions','profile.notes'].some(p => hasPermission(permissions,p as PermissionKey))) {
           set.add('squad-active');
           set.add('squad-interns');
           set.add('squad-past');
-          set.add('squad-trash');
         }
         if (hasPermission(permissions, 'squad.publishDrafts') || hasPermission(permissions, 'squad.invite')) {
           set.add('squad-drafts');
-          set.add('squad-trash');
         }
         if (hasPermission(permissions, 'specialDays.view')) {
           set.add('special-birthdays');
@@ -585,7 +587,7 @@ export function DashboardShell({
         if (hasPermission(permissions, 'specialDays.manageFestivals') || hasPermission(permissions, 'specialDays.view')) {
           set.add('special-festivals');
         }
-        if (hasPermission(permissions, 'payroll.view') || hasPermission(permissions, 'payroll.generate')) {
+        if (hasPermission(permissions, 'payroll.view') || hasPermission(permissions, 'payroll.generate') || hasPermission(permissions, 'payroll.configureSalary') || hasPermission(permissions, 'payroll.manageAdvances')) {
           set.add('payroll-generator');
           set.add('salary-sheet');
         }
@@ -611,26 +613,23 @@ export function DashboardShell({
         if (hasPermission(permissions, 'insurances.manage')) set.add('insurances');
         if (
           hasPermission(permissions, 'assets.manage') ||
-          hasPermission(permissions, 'profile.assets') ||
-          hasPermission(permissions, 'squad.view')
+          hasPermission(permissions, 'profile.assets')
         ) {
           set.add('assets');
         }
-        if (hasPermission(permissions, 'mediaManager.view') || hasPermission(permissions, 'squad.view')) {
+        if (hasPermission(permissions, 'mediaManager.view')) {
           set.add('media-manager');
         }
-        if (hasPermission(permissions, 'contacts.manage') || hasPermission(permissions, 'squad.view')) {
+        if (hasPermission(permissions, 'contacts.manage')) {
           set.add('contacts');
         }
         if (
-          hasPermission(permissions, 'reimbursements.manage') ||
-          hasPermission(permissions, 'payroll.view')
+          hasPermission(permissions, 'reimbursements.manage')
         ) {
           set.add('reimbursements');
         }
         if (
-          hasPermission(permissions, 'requests.manage') ||
-          hasPermission(permissions, 'squad.edit')
+          hasPermission(permissions, 'requests.manage')
         ) {
           set.add('requests');
         }
@@ -666,6 +665,7 @@ export function DashboardShell({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
 
+  useEffect(()=>{if(allowedViewIds&&!allowedViewIds.has(activeViewId)){setActiveViewId(Array.from(allowedViewIds)[0]||'galaxy');setSelectedEmployeeId(null);}},[activeViewId,permissions]);
   const activeView = resolveActiveView(activeViewId);
   const selectedEmployee = selectedEmployeeId
     ? employees.find((e) => e.id === selectedEmployeeId) || null
@@ -675,7 +675,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(EMP_STORAGE_KEY, JSON.stringify(employees));
+      workspaceStorage.setItem(EMP_STORAGE_KEY, JSON.stringify(employees));
     } catch {
       // Ignore quota errors
     }
@@ -683,7 +683,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem('shreyas_hrms_trash_v1', JSON.stringify(trashedEmployees));
+      workspaceStorage.setItem('shreyas_hrms_trash_v1', JSON.stringify(trashedEmployees));
     } catch {
       // Ignore quota errors
     }
@@ -691,7 +691,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(INVITES_STORAGE_KEY, JSON.stringify(invites));
+      workspaceStorage.setItem(INVITES_STORAGE_KEY, JSON.stringify(invites));
     } catch {
       // Ignore quota errors
     }
@@ -699,7 +699,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+      workspaceStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {
       // Ignore quota errors
     }
@@ -707,7 +707,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(FESTIVALS_STORAGE_KEY, JSON.stringify(festivals));
+      workspaceStorage.setItem(FESTIVALS_STORAGE_KEY, JSON.stringify(festivals));
     } catch {
       // Ignore quota errors
     }
@@ -715,7 +715,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(reminders));
+      workspaceStorage.setItem(REMINDERS_STORAGE_KEY, JSON.stringify(reminders));
     } catch {
       // Ignore quota errors
     }
@@ -723,7 +723,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(READ_NOTIFS_STORAGE_KEY, JSON.stringify(readNotifIds));
+      workspaceStorage.setItem(READ_NOTIFS_STORAGE_KEY, JSON.stringify(readNotifIds));
     } catch {
       // Ignore quota errors
     }
@@ -731,7 +731,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(ENTITIES_STORAGE_KEY, JSON.stringify(entities));
+      workspaceStorage.setItem(ENTITIES_STORAGE_KEY, JSON.stringify(entities));
     } catch {
       // Ignore quota errors
     }
@@ -739,7 +739,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(ADMINS_STORAGE_KEY, JSON.stringify(admins));
+      workspaceStorage.setItem(ADMINS_STORAGE_KEY, JSON.stringify(admins));
     } catch {
       // Ignore quota errors
     }
@@ -747,7 +747,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(WORKSPACE_LOGS_STORAGE_KEY, JSON.stringify(workspaceLogs));
+      workspaceStorage.setItem(WORKSPACE_LOGS_STORAGE_KEY, JSON.stringify(workspaceLogs));
     } catch {
       // Ignore quota errors
     }
@@ -755,7 +755,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(INTERNAL_NOTES_STORAGE_KEY, JSON.stringify(internalNotes));
+      workspaceStorage.setItem(INTERNAL_NOTES_STORAGE_KEY, JSON.stringify(internalNotes));
     } catch {
       // Ignore quota errors
     }
@@ -763,7 +763,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(HR_KT_STORAGE_KEY, JSON.stringify(ktItems));
+      workspaceStorage.setItem(HR_KT_STORAGE_KEY, JSON.stringify(ktItems));
     } catch {
       // Ignore quota errors
     }
@@ -771,7 +771,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(WORKSPACE_DEFAULTS_STORAGE_KEY, JSON.stringify(workspaceDefaults));
+      workspaceStorage.setItem(WORKSPACE_DEFAULTS_STORAGE_KEY, JSON.stringify(workspaceDefaults));
     } catch {
       // Ignore quota errors
     }
@@ -779,7 +779,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(PAYSLIP_TEMPLATE_STORAGE_KEY, JSON.stringify(payslipTemplate));
+      workspaceStorage.setItem(PAYSLIP_TEMPLATE_STORAGE_KEY, JSON.stringify(payslipTemplate));
     } catch {
       // Ignore quota errors
     }
@@ -787,7 +787,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(PAYROLL_RUNS_STORAGE_KEY, JSON.stringify(payrollRuns));
+      workspaceStorage.setItem(PAYROLL_RUNS_STORAGE_KEY, JSON.stringify(payrollRuns));
     } catch {
       // Ignore quota errors
     }
@@ -795,7 +795,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(
+      workspaceStorage.setItem(
         PAYROLL_DRAFTS_STORAGE_KEY,
         JSON.stringify(sharedPayrollDrafts)
       );
@@ -806,7 +806,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(LETTERS_STORAGE_KEY, JSON.stringify(letterTemplates));
+      workspaceStorage.setItem(LETTERS_STORAGE_KEY, JSON.stringify(letterTemplates));
     } catch {
       // Ignore quota errors
     }
@@ -814,7 +814,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(
+      workspaceStorage.setItem(
         POSTER_TEMPLATES_STORAGE_KEY,
         JSON.stringify(posterTemplates)
       );
@@ -825,7 +825,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(
+      workspaceStorage.setItem(
         GENERATED_POSTERS_STORAGE_KEY,
         JSON.stringify(generatedPosters.slice(0, 20))
       );
@@ -836,7 +836,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(CONTACTS_STORAGE_KEY, JSON.stringify(contacts));
+      workspaceStorage.setItem(CONTACTS_STORAGE_KEY, JSON.stringify(contacts));
     } catch {
       // Ignore quota errors
     }
@@ -844,7 +844,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(REIMBURSEMENTS_STORAGE_KEY, JSON.stringify(reimbursements));
+      workspaceStorage.setItem(REIMBURSEMENTS_STORAGE_KEY, JSON.stringify(reimbursements));
     } catch {
       // Ignore quota errors
     }
@@ -852,7 +852,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(
+      workspaceStorage.setItem(
         EMPLOYEE_REQUESTS_STORAGE_KEY,
         JSON.stringify(employeeRequests)
       );
@@ -863,7 +863,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(BULK_IMPORT_STORAGE_KEY, JSON.stringify(stagedImports));
+      workspaceStorage.setItem(BULK_IMPORT_STORAGE_KEY, JSON.stringify(stagedImports));
     } catch {
       // Ignore quota errors
     }
@@ -871,7 +871,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(CUSTOM_FIELDS_STORAGE_KEY, JSON.stringify(customFields));
+      workspaceStorage.setItem(CUSTOM_FIELDS_STORAGE_KEY, JSON.stringify(customFields));
     } catch {
       // Ignore quota errors
     }
@@ -879,7 +879,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(
+      workspaceStorage.setItem(
         CUSTOM_FIELD_VALUES_STORAGE_KEY,
         JSON.stringify(customFieldValues)
       );
@@ -890,7 +890,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(ASSETS_STORAGE_KEY, JSON.stringify(managedAssets));
+      workspaceStorage.setItem(ASSETS_STORAGE_KEY, JSON.stringify(managedAssets));
     } catch {
       // Ignore quota errors
     }
@@ -898,7 +898,7 @@ export function DashboardShell({
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(ACTIVE_COMPANY_STORAGE_KEY, selectedCompanyFilter);
+      workspaceStorage.setItem(ACTIVE_COMPANY_STORAGE_KEY, selectedCompanyFilter);
     } catch {
       // Ignore quota errors
     }
@@ -2655,6 +2655,21 @@ export function DashboardShell({
     },
   });
 
+  const scopedBaseline=useRef<Record<string,unknown>|null>(null);
+  if(scoped&&!scopedBaseline.current)scopedBaseline.current=structuredClone(buildWorkspaceSnapshot().data);
+  const [scopeSaving,setScopeSaving]=useState(false);
+  const [scopeMessage,setScopeMessage]=useState('');
+  const saveScoped=async()=>{
+    if(!scoped||!permissions||!scopedBaseline.current||scopeSaving)return;
+    setScopeSaving(true);setScopeMessage('');
+    try{
+      const patch=createScopedPatch(scopedBaseline.current,buildWorkspaceSnapshot().data,permissions);
+      if(!Object.keys(patch.modules).length&&!patch.employees.length&&!patch.deletedDraftIds.length){setScopeMessage('No changes to save.');return;}
+      await scoped.save(patch);
+    }catch(err){setScopeMessage(err instanceof Error?err.message:'Save failed.');}
+    finally{setScopeSaving(false);}
+  };
+
   const applyWorkspaceSnapshot = (
     snapshot: WorkspaceSnapshotPayload
   ): { restoredSummary: string } => {
@@ -2977,11 +2992,7 @@ export function DashboardShell({
       values={customFieldValues}
       onChangeFields={setCustomFields}
       onChangeValues={setCustomFieldValues}
-      canManageFields={
-        !permissions ||
-        hasPermission(permissions, 'settings.customFields') ||
-        hasPermission(permissions, 'settings.roles')
-      }
+      canManageFields={!permissions || hasPermission(permissions,'settings.customFields')}
     >
       <motion.div
         key="dashboard-view"
@@ -3129,7 +3140,7 @@ export function DashboardShell({
                       </div>
                     </div>
                     <div className="space-y-1 pt-2.5">
-                      {(!allowedViewIds || allowedViewIds.has('settings')) && (
+                      {!scoped && (!allowedViewIds || allowedViewIds.has('settings')) && (
                         <button
                           type="button"
                           role="menuitem"
@@ -3165,6 +3176,7 @@ export function DashboardShell({
           </div>
         </header>
 
+        {scoped&&<div className="sticky top-0 z-30 flex flex-wrap items-center gap-3 border-b bg-[#e8f0fe] px-4 py-2 text-sm print:hidden"><span className="font-medium">Role-scoped workspace · Changes are saved only when you click Save</span><button type="button" disabled={scopeSaving} onClick={()=>void saveScoped()} className="rounded-full bg-[#0b57d0] px-4 py-2 text-white disabled:opacity-50">{scopeSaving?'Saving…':'Save changes'}</button><button type="button" disabled={scopeSaving} onClick={()=>{if(window.confirm('Refresh from MySQL? Unsaved changes will be lost.'))void scoped.reload();}} className="rounded-full border bg-white px-3 py-2">Refresh workspace</button>{scopeMessage&&<span role="status" className="text-[#b3261e]">{scopeMessage}</span>}</div>}
         <div className="flex min-h-[calc(100vh-4rem)] w-full flex-1">
           <div className="print:hidden">
             <Sidebar
@@ -3219,6 +3231,7 @@ export function DashboardShell({
                     transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   >
                     <EmployeeProfile
+                      permissions={permissions}
                       employee={selectedEmployee}
                       entities={entities}
                       payslipTemplate={payslipTemplate}
@@ -3265,7 +3278,7 @@ export function DashboardShell({
                       onUpdateReminder={handleUpdateReminder}
                       onDeleteReminder={handleDeleteReminder}
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
-                      onOpenInviteModal={() => setInviteModalOpen(true)}
+                      onOpenInviteModal={() => {if(hasPermission(permissions,'squad.invite'))setInviteModalOpen(true);}}
                       onOpenUniversalSearch={() => setUniversalSearchOpen(true)}
                       onNavigateView={handleSelectView}
                       onNavigateDirectory={handleNavigateDirectory}
@@ -3310,7 +3323,7 @@ export function DashboardShell({
                       invites={scopedInvites}
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
                       onDeleteDraft={handleDeleteDraft}
-                      onOpenInviteModal={() => setInviteModalOpen(true)}
+                      onOpenInviteModal={() => {if(hasPermission(permissions,'squad.invite'))setInviteModalOpen(true);}}
                       onPreviewHola={(inv) => setPreviewHolaInvite(inv)}
                     />
                   </motion.div>
@@ -3337,9 +3350,9 @@ export function DashboardShell({
                       initialDepartment={directorySeedFilter.department}
                       initialType={directorySeedFilter.type}
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
-                      onOpenInviteModal={() => setInviteModalOpen(true)}
-                      onStatusChange={handleStatusChange}
-                      onDeleteEmployee={handleDeleteEmployee}
+                      onOpenInviteModal={() => {if(hasPermission(permissions,'squad.invite'))setInviteModalOpen(true);}}
+                      onStatusChange={payload=>{if(hasPermission(permissions,'squad.exitInitiate'))handleStatusChange(payload);else window.alert('Your role cannot change employment status.');}}
+                      onDeleteEmployee={scoped?undefined:handleDeleteEmployee}
                     />
                   </motion.div>
                 ) : activeViewId === 'squad-trash' ? (

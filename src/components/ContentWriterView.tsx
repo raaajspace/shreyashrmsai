@@ -1,3 +1,4 @@
+import { workspaceStorage } from '../utils/workspaceStorage';
 import { useState } from 'react';
 import {
   CheckCircle2,
@@ -30,7 +31,7 @@ const WRITER_DRAFTS_KEY = 'shreyas_hrms_writer_drafts_v1';
 
 function loadDrafts(): SavedDraft[] {
   try {
-    const raw = window.localStorage.getItem(WRITER_DRAFTS_KEY);
+    const raw = workspaceStorage.getItem(WRITER_DRAFTS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as SavedDraft[];
       if (Array.isArray(parsed)) return parsed;
@@ -136,7 +137,7 @@ export function ContentWriterView({ employees }: ContentWriterViewProps) {
     const next = [entry, ...savedDrafts].slice(0, 25);
     setSavedDrafts(next);
     try {
-      window.localStorage.setItem(WRITER_DRAFTS_KEY, JSON.stringify(next));
+      workspaceStorage.setItem(WRITER_DRAFTS_KEY, JSON.stringify(next));
     } catch {
       // Ignore quota
     }
@@ -447,7 +448,7 @@ export function ContentWriterView({ employees }: ContentWriterViewProps) {
                 type="button"
                 onClick={() => {
                   setSavedDrafts([]);
-                  window.localStorage.removeItem(WRITER_DRAFTS_KEY);
+                  workspaceStorage.removeItem(WRITER_DRAFTS_KEY);
                 }}
                 className="text-[12px] text-[#5f6368] hover:text-[#b3261e]"
               >
@@ -475,7 +476,7 @@ export function ContentWriterView({ employees }: ContentWriterViewProps) {
                         const next = savedDrafts.filter((x) => x.id !== d.id);
                         setSavedDrafts(next);
                         try {
-                          window.localStorage.setItem(WRITER_DRAFTS_KEY, JSON.stringify(next));
+                          workspaceStorage.setItem(WRITER_DRAFTS_KEY, JSON.stringify(next));
                         } catch {
                           // Ignore
                         }

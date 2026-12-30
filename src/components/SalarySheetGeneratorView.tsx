@@ -1,3 +1,4 @@
+import { workspaceStorage } from '../utils/workspaceStorage';
 import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -158,7 +159,7 @@ export interface SavedSalarySheetRecord {
 
 function loadSavedSalarySheets(): SavedSalarySheetRecord[] {
   try {
-    const raw = localStorage.getItem(SAVED_SALARY_SHEETS_KEY);
+    const raw = workspaceStorage.getItem(SAVED_SALARY_SHEETS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -590,7 +591,7 @@ export function SalarySheetGeneratorView({
   const persistSavedSheets = (next: SavedSalarySheetRecord[]) => {
     setSavedSheets(next);
     try {
-      localStorage.setItem(SAVED_SALARY_SHEETS_KEY, JSON.stringify(next));
+      workspaceStorage.setItem(SAVED_SALARY_SHEETS_KEY, JSON.stringify(next));
     } catch {
       // Storage full fallback
     }

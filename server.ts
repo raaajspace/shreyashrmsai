@@ -8,6 +8,7 @@ import { GoogleGenAI } from '@google/genai';
 import { randomBytes } from 'node:crypto';
 import { installAdminAuth } from './server/auth.ts';
 import { createMysqlStore } from './server/mysqlStore.ts';
+import { installScopedWorkspace } from './server/scopedWorkspace.ts';
 import { ADMIN_TABLE, createMysqlAdminStore } from './server/adminStore.ts';
 
 dotenv.config();
@@ -247,6 +248,7 @@ async function startServer() {
   const adminStore = configuredProvider === 'mysql' ? createMysqlAdminStore(process.env.DATABASE_URL, configuredWorkspace) : null;
   const auth = installAdminAuth(app, isProduction, adminStore);
   app.use('/api', auth.requireAdmin, auth.checkMutation, express.json({ limit: '15mb' }));
+  installScopedWorkspace(app, mysqlStore, configuredWorkspace);
 
   app.post('/api/scan-resume', async (req, res) => {
     try {

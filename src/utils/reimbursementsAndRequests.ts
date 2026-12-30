@@ -1,3 +1,4 @@
+import { workspaceStorage } from './workspaceStorage';
 import type {
   Employee,
   EmployeeRequestRecord,
@@ -187,7 +188,7 @@ export function buildReimbursementsCsv(records: ReimbursementRecord[]): string {
 
 export function loadReimbursementsFromStorage(): ReimbursementRecord[] {
   try {
-    const raw = window.localStorage.getItem(REIMBURSEMENTS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(REIMBURSEMENTS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) ? (parsed as ReimbursementRecord[]) : [];
@@ -198,7 +199,7 @@ export function loadReimbursementsFromStorage(): ReimbursementRecord[] {
 
 export function loadEmployeeRequestsFromStorage(): EmployeeRequestRecord[] {
   try {
-    const raw = window.localStorage.getItem(EMPLOYEE_REQUESTS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(EMPLOYEE_REQUESTS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) ? (parsed as EmployeeRequestRecord[]) : [];
@@ -209,7 +210,7 @@ export function loadEmployeeRequestsFromStorage(): EmployeeRequestRecord[] {
 
 export function saveReimbursementsToStorage(items: ReimbursementRecord[]): void {
   try {
-    window.localStorage.setItem(REIMBURSEMENTS_STORAGE_KEY, JSON.stringify(items));
+    workspaceStorage.setItem(REIMBURSEMENTS_STORAGE_KEY, JSON.stringify(items));
   } catch {
     // Ignore quota errors
   }
@@ -217,7 +218,7 @@ export function saveReimbursementsToStorage(items: ReimbursementRecord[]): void 
 
 export function saveEmployeeRequestsToStorage(items: EmployeeRequestRecord[]): void {
   try {
-    window.localStorage.setItem(EMPLOYEE_REQUESTS_STORAGE_KEY, JSON.stringify(items));
+    workspaceStorage.setItem(EMPLOYEE_REQUESTS_STORAGE_KEY, JSON.stringify(items));
   } catch {
     // Ignore quota errors
   }

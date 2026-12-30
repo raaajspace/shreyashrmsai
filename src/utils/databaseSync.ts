@@ -1,3 +1,4 @@
+import { workspaceStorage } from './workspaceStorage';
 import { readApiJson } from './authApi';
 import type { DatabaseSyncPreferences } from '../types/employee';
 
@@ -45,7 +46,7 @@ export interface WorkspaceSnapshotPayload {
 
 export function loadDatabaseSyncPrefs(): DatabaseSyncPreferences {
   try {
-    const raw = window.localStorage.getItem(DB_PREFS_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(DB_PREFS_STORAGE_KEY);
     if (!raw) return DEFAULT_DB_SYNC_PREFS;
     const parsed = JSON.parse(raw) as Partial<DatabaseSyncPreferences>;
     return {
@@ -64,7 +65,7 @@ export function loadDatabaseSyncPrefs(): DatabaseSyncPreferences {
 
 export function saveDatabaseSyncPrefs(prefs: DatabaseSyncPreferences): void {
   try {
-    window.localStorage.setItem(DB_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    workspaceStorage.setItem(DB_PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {
     // Ignore quota errors
   }

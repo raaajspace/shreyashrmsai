@@ -1,3 +1,4 @@
+import { workspaceSessionStorage } from '../utils/workspaceStorage';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type {
@@ -202,7 +203,7 @@ const STEP_META: Record<
 function loadOrCreateSession(inviteToken: string): HolaSessionState {
   const key = `shreyas_hola_session_${inviteToken}`;
   try {
-    const raw = window.sessionStorage.getItem(key);
+    const raw = workspaceSessionStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw) as HolaSessionState;
       if (parsed && parsed.sessionRef && parsed.policyAcknowledgements) {
@@ -294,7 +295,7 @@ export function HolaOnboarding({
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(
+      workspaceSessionStorage.setItem(
         `shreyas_hola_session_${invite.token}`,
         JSON.stringify(session)
       );

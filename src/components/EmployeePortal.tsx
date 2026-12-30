@@ -1,3 +1,4 @@
+import { workspaceStorage } from '../utils/workspaceStorage';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -67,7 +68,7 @@ type PortalTab =
 
 function loadEmployees(): Employee[] {
   try {
-    const raw = window.localStorage.getItem(EMP_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(EMP_STORAGE_KEY);
     if (raw === null) return createSeedEmployees();
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) ? (parsed as Employee[]) : [];
@@ -78,7 +79,7 @@ function loadEmployees(): Employee[] {
 
 function loadEntities(): EntityRecord[] {
   try {
-    const raw = window.localStorage.getItem(ENTITIES_STORAGE_KEY);
+    const raw = workspaceStorage.getItem(ENTITIES_STORAGE_KEY);
     if (!raw) return createDefaultEntities();
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) ? (parsed as EntityRecord[]) : createDefaultEntities();
@@ -198,7 +199,7 @@ export function EmployeePortal({ employeeId, onSignOut }: EmployeePortalProps) {
   const persistEmployees = (next: Employee[]) => {
     setEmployees(next);
     try {
-      window.localStorage.setItem(EMP_STORAGE_KEY, JSON.stringify(next));
+      workspaceStorage.setItem(EMP_STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Ignore quota errors
     }
