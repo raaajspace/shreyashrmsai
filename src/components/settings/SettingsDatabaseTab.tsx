@@ -375,7 +375,7 @@ export function SettingsDatabaseTab({
 
   const sqlSnippet = buildSupabaseSetupSql(prefs.tableName);
   const envSnippet = buildHostingerEnvSnippet({
-    provider: activeServerProvider,
+    provider: prefs.preferredMode === 'browser-only' ? 'supabase' : activeServerProvider,
     tableName: prefs.tableName,
   });
 
@@ -429,6 +429,16 @@ export function SettingsDatabaseTab({
           </button>
         </div>
 
+        {serverStatus?.scopeError && (
+          <p role="alert" className="mt-4 rounded-xl bg-[#fff5f5] p-3 text-sm text-[#b3261e]">
+            Database synchronization is disabled. Check DB_PROVIDER, DB_WORKSPACE_KEY and SUPABASE_TABLE in Hostinger.
+          </p>
+        )}
+        {serverStatus?.activeProvider === 'browser-only' && !serverStatus.scopeError && (
+          <p className="mt-4 rounded-xl bg-[#f0f4f9] p-3 text-sm text-[#444746]">
+            The application is running without a server database. After connecting Supabase in Hostinger, set DB_PROVIDER=supabase, restart, refresh this page and select Supabase.
+          </p>
+        )}
         {/* Provider Cards */}
         <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {PROVIDER_CARDS.map((card) => {
@@ -447,7 +457,7 @@ export function SettingsDatabaseTab({
               <button
                 key={card.id}
                 type="button"
-                disabled={!!serverStatus && card.id !== 'browser-only' && card.id !== serverStatus.activeProvider}
+                disabled={card.id !== 'browser-only' && (!serverStatus || card.id !== serverStatus.activeProvider)}
                 onClick={() => {
                   onUpdatePrefs({ ...prefs, preferredMode: card.id, autoSync: false });
                   setTestResult(null);
@@ -518,7 +528,7 @@ export function SettingsDatabaseTab({
                 className="mt-1 h-9 w-full rounded-xl border border-[#d6dce4] bg-white px-3 font-mono text-[13px] outline-none focus:border-[#0b57d0]"
               />
               <p className="mt-1 text-[11.5px] text-[#5f6368]">
-                Set on the server with HRMS_WORKSPACE_KEY.
+                Set on the server with DB_WORKSPACE_KEY.
               </p>
             </div>
 

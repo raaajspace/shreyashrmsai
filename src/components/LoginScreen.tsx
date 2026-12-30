@@ -158,7 +158,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
                   className="font-display text-[32px] font-medium leading-[1.18] tracking-[-0.025em] text-[#1f1f1f] sm:text-[36px]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Sign in
+                  Super Admin Sign in
                 </h1>
 
                 <p className="mt-3 max-w-[32ch] text-[15px] leading-[1.55] text-[#444746]">
@@ -186,7 +186,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
               <div className="flex flex-col gap-5 pt-1 md:pt-2">
                 <OutlinedField
                   inputRef={usernameInputRef}
-                  label="Username"
+                  label="Super Admin Username"
                   name="username"
                   autoComplete="username"
                   spellCheck={false}
@@ -202,7 +202,7 @@ export function LoginScreen({ onSuccess }: LoginScreenProps) {
 
                 <OutlinedField
                   inputRef={passcodeInputRef}
-                  label="Password"
+                  label="Super Admin Password"
                   name="passcode"
                   type={showPasscode ? 'text' : 'password'}
                   autoComplete="current-password"

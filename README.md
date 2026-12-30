@@ -1,8 +1,11 @@
 # Shreyas HRMS — secure administrator deployment
 
-This branch restores the React/Vite frontend, Express server, original brand assets
-and dependency lock from the previously uploaded source archive. It deliberately
-excludes unreferenced HR documents and screenshots that were in the archive.
+This branch reconciles the latest AI Studio source archive with the prior
+reviewed secure-administrator deployment. The new optional-database workflow
+and environment variable names are supported. It retains the secure server-side
+sessions, API authorization, workspace scoping, and complete frontend from
+the reviewed version instead of reintroducing regressions in the new archive.
+Private payslip/insurance PDFs and unreferenced screenshots are excluded.
 The insurance sample is a clearly fictional test document.
 
 ## Security scope (review before deploying)
@@ -18,9 +21,11 @@ Do not use real HR records until the operator has reviewed these limits.
   Secure, SameSite=Strict production cookies. Session store and login limits
   are process-local, so restart invalidates sessions. Use one Node process
   (or implement a shared session/rate-limit store before horizontal scaling).
-- Every non-health API, including AI scanning/generation and database read,
+- All data and AI APIs, including AI scanning/generation and database read,
   test, write and delete, requires the Super Admin session. Mutating requests
-  require a same-origin custom header. Missing auth configuration fails closed.
+  require a same-origin custom header. Only non-secret health/auth status and
+  login/logout are publicly reachable. Public registration is always blocked.
+  Missing auth configuration fails closed.
 - The backend enforces one provider, one workspace key and one table from
   server configuration. The browser cannot change those values or supply
   database credentials. Modern Supabase secret keys and legacy service-role
@@ -63,15 +68,33 @@ Do not use real HR records until the operator has reviewed these limits.
 ```dotenv
 NODE_ENV=production
 APP_URL=https://your-temporary-hrms-domain.example
-HRMS_ADMIN_USERNAME=your_admin_username
-HRMS_ADMIN_PASSWORD=REPLACE_WITH_A_UNIQUE_16_PLUS_CHARACTER_PASSWORD
-HRMS_ADMIN_DISPLAY_NAME=Shreyas HR Administrator
-HRMS_WORKSPACE_KEY=shreyas-main
+SUPER_ADMIN_USERNAME=your_admin_username
+SUPER_ADMIN_PASSWORD=REPLACE_WITH_A_UNIQUE_16_PLUS_CHARACTER_PASSWORD
+SUPER_ADMIN_DISPLAY_NAME=Shreyas HR Administrator
+DB_WORKSPACE_KEY=shreyas-test
+# Optional: add a separate Gemini key later for AI features.
+```
+
+Leave DB_PROVIDER and the other database variables absent until the app is
+running. Unconfigured database mode is browser-only. Invalid database scope
+configuration disables synchronization without terminating the Express server.
+A missing or invalid administrator configuration leaves the website running
+but prevents login and protected API access. Older HRMS_ADMIN_USERNAME,
+HRMS_ADMIN_PASSWORD, HRMS_ADMIN_DISPLAY_NAME and HRMS_WORKSPACE_KEY remain
+compatible fallbacks; use the new names above for fresh deployments.
+
+4. Verify the deployed root and /api/health before linking a database. In
+   Hostinger's Node.js dashboard, use Databases → Connect → Supabase, select
+   your intended project, and verify the following environment variables
+   before redeploying. The wizard may not supply the application's
+   provider, workspace and table settings; add these yourself if absent.
+
+```dotenv
 DB_PROVIDER=supabase
+DB_WORKSPACE_KEY=shreyas-test
 SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 SUPABASE_SECRET_KEY=YOUR_SERVER_ONLY_SECRET_KEY
 SUPABASE_TABLE=hrms_workspace_state
-# GEMINI_API_KEY=YOUR_AI_KEY (optional; AI features require it)
 ```
 
 If using a legacy service-role JWT instead, set SUPABASE_SERVICE_ROLE_KEY
@@ -79,7 +102,7 @@ instead of SUPABASE_SECRET_KEY. Never use an anon/publishable key. Remove
 unused custom REST fields from the deployment screen. Do not commit a filled
 .env file.
 
-4. In the Supabase project's SQL editor (new or reviewed staging database), run:
+In the Supabase project's SQL editor (new or reviewed staging database), run:
 
 ```sql
 CREATE TABLE IF NOT EXISTS public.hrms_workspace_state (
@@ -96,7 +119,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.hrms_workspace_state TO ser
    `{"ok":true}` confirms the server has valid auth configuration. Sign in
    in the UI using the configured username/password. Settings > Database
    should show the environment-configured provider, workspace and table.
-   Run **Test Connection**. First test push/pull in a disposable staging
+   Select Supabase and run **Test Connection**. First test push/pull in a disposable staging
    workspace with fictional records. Before syncing an existing workspace,
    export a local backup and preserve the remote data. Do not push empty/demo
    data over an existing remote snapshot. Keep auto-sync disabled until verified.
@@ -107,7 +130,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.hrms_workspace_state TO ser
 ## Local development and tests
 
 Use Node 24. Create a private .env from .env.example and configure a local
-APP_URL=http://localhost:3000, a unique administrator username/password,
+NODE_ENV=development, APP_URL=http://localhost:3000, a unique administrator username/password,
 and DB_PROVIDER=local. Run:
 
 ```bash
@@ -121,7 +144,8 @@ npm run dev
 The automated tests start an isolated server and temporary local data directory.
 They cover unauthorized/forged sessions, cookie attributes, origin and CSRF
 validation, scope rejection, snapshot roundtrip, legacy password removal,
-logout and missing-configuration fail-closed behavior. They do not contact
+logout, missing/invalid database configuration, blocked public registration, and
+missing/short administrator credentials fail-closed behavior. They do not contact
 a real Supabase or Gemini project.
 
 The local backend is Node.js file storage under .data by default, or the

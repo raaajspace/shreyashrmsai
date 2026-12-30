@@ -11,9 +11,9 @@ type StoredSession = { expiresAt: number };
 type Counter = { count: number; until: number };
 
 export function installAdminAuth(app: Express, production: boolean) {
-  const username = (process.env.HRMS_ADMIN_USERNAME || '').trim().toLowerCase();
-  const password = process.env.HRMS_ADMIN_PASSWORD || '';
-  const displayName = (process.env.HRMS_ADMIN_DISPLAY_NAME || username).trim().slice(0, 100);
+  const username = (process.env.SUPER_ADMIN_USERNAME || process.env.HRMS_ADMIN_USERNAME || '').trim().toLowerCase();
+  const password = process.env.SUPER_ADMIN_PASSWORD || process.env.HRMS_ADMIN_PASSWORD || '';
+  const displayName = (process.env.SUPER_ADMIN_DISPLAY_NAME || process.env.HRMS_ADMIN_DISPLAY_NAME || username).trim().slice(0, 100);
   const cookieName = production ? '__Host-shreyas_session' : 'shreyas_session_dev';
   let origin = '';
   try {
@@ -106,10 +106,20 @@ export function installAdminAuth(app: Express, production: boolean) {
   app.get('/api/health', (_req, res) => {
     res.status(configured ? 200 : 503).json({ ok: configured });
   });
+  app.get('/api/auth/status', (_req, res) => {
+    res.json({
+      authConfigured: configured, productionMode: production,
+      minPasswordLength: 16, registrationEnabled: false,
+      employeeLoginEnabled: false, limitedAdminLoginEnabled: false,
+    });
+  });
+  app.post('/api/auth/setup', (_req, res) => {
+    res.status(403).json({ error: 'Public Super Admin registration is disabled. Configure the administrator in server environment variables.' });
+  });
   app.get('/api/auth/session', requireAdmin, (_req, res) => res.json({ session: identity }));
   app.post('/api/auth/login', checkMutation, async (req, res) => {
     if (!configured) {
-      res.status(503).json({ error: 'Configure APP_URL, HRMS_ADMIN_USERNAME and a strong HRMS_ADMIN_PASSWORD on the server.' });
+      res.status(503).json({ error: 'Configure APP_URL, SUPER_ADMIN_USERNAME and SUPER_ADMIN_PASSWORD (16–256 characters) on the server.' });
       return;
     }
     const ip = req.ip || 'unknown'; // Do not trust arbitrary X-Forwarded-For.
