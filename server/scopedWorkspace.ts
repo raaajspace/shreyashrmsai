@@ -13,6 +13,8 @@ export function installScopedWorkspace(app: Express, mysqlStore: ReturnType<type
     const permissions = parsePermissions(identity.permissions);
     if (!permissions) { res.status(403).json({error:'Invalid role permissions.'}); return; }
     if (req.path === '/scoped/workspace' && ['GET','PUT'].includes(req.method)) return next();
+    if(req.path==='/hola/invites'&&req.method==='GET'&&permissions.some(k=>k==='squad.invite'||k==='squad.publishDrafts'))return next();
+    if(['/hola/invites','/hola/cancel'].includes(req.path)&&req.method==='POST'&&permissions.includes('squad.invite'))return next();
     const ai: Record<string, string[]> = {
       '/scan-resume':['squad.invite'],
       '/scan-insurance':['insurances.manage'],

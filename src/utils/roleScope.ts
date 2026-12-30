@@ -225,6 +225,19 @@ export function applyScopedPatch(data: JsonRecord, patch:unknown, p:PermissionKe
     }
     if(!own(MODULES,k)||!has(p,...MODULES[k].write)||(k==='stagedImports'&&!canBulkImport(p))) deny();
     if(!compatible(value,result[k]??(['settings','workspaceDefaults','payslipTemplate','sharedPayrollDrafts'].includes(k)?{}:[]))) deny();
+    if(k==='invites'){
+      const old=list(result.invites),next=list(value);
+      const issued=(i:JsonRecord)=>typeof i.expiresAt==='string';
+      // Public capabilities are created/revoked/consumed only through the
+      // dedicated server routes; generic role patches cannot mint or reuse them.
+      for(const i of old.filter(issued)){
+        const n=next.find(x=>x.token===i.token);
+        if(!n)deny();
+        const {employeeId:_a,...before}=i,{employeeId:_b,...after}=n!;
+        if(!equal(before,after)||i.status!=='Drafted'&&!equal(i.employeeId,n!.employeeId))deny();
+      }
+      if(next.some(i=>issued(i)&&!old.some(x=>issued(x)&&x.token===i.token)))deny();
+    }
     result[k]=value;
   }
   return result;

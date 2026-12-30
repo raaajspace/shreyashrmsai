@@ -43,5 +43,6 @@ export function ScopedDashboard({session,onSignOut}:{session:ActiveSession;onSig
       workspaceKey:workspace.workspaceKey,updatedAt:workspace.updatedAt,
       save:async patch=>{const w=await scopedRequest(patch,workspace.updatedAt);seed(w);setWorkspace(w);setVersion(v=>v+1);},
       reload:load,
+      adoptVersion:(previous,next)=>setWorkspace(w=>w&&w.updatedAt===previous?{...w,updatedAt:next}:w),
     }}/>;
 }

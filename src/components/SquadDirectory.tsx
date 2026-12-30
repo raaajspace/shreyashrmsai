@@ -27,7 +27,6 @@ import { AvatarDP } from './AvatarDP';
 import {
   DEPARTMENTS,
   EMPLOYMENT_TYPES,
-  ENTITIES,
   buildMailtoHref,
   buildWhatsAppHref,
   formatDate,
@@ -52,6 +51,7 @@ export interface ExitActionPayload {
 export interface SquadDirectoryProps {
   mode: 'active' | 'interns' | 'past';
   employees: Employee[];
+  entityNames: string[];
   initialEntity?: EntityName | 'ALL';
   initialDepartment?: DepartmentName | 'ALL';
   initialType?: EmploymentType | 'ALL';
@@ -72,6 +72,7 @@ type SortKey =
 export function SquadDirectory({
   mode,
   employees,
+  entityNames,
   initialEntity = 'ALL',
   initialDepartment = 'ALL',
   initialType = 'ALL',
@@ -310,7 +311,7 @@ export function SquadDirectory({
             className="h-10 rounded-full border border-[#d6dce4] bg-white px-3.5 text-[13.5px] text-[#1f1f1f] outline-none focus:border-[#0b57d0] lg:col-span-2"
           >
             <option value="ALL">All Entities</option>
-            {ENTITIES.map((ent) => (
+            {entityNames.map((ent) => (
               <option key={ent} value={ent}>{ent}</option>
             ))}
           </select>

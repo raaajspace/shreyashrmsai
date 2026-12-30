@@ -226,7 +226,7 @@ export function EmployeeProfile({
     employee.designation === 'Pending Assignment' ? '' : employee.designation
   );
   const [pubDept, setPubDept] = useState<DepartmentName>(employee.department);
-  const [pubEntity, setPubEntity] = useState<EntityName>(employee.entity);
+  const [pubEntity, setPubEntity] = useState<EntityName>(entities.find(e=>e.name===employee.entity)?.name || entities[0]?.name || "");
   const [pubType, setPubType] = useState<EmploymentType>(employee.employmentType);
   const [pubPoc, setPubPoc] = useState(employee.poc || 'Divya Srinivasan');
   const [pubCompanyEmail, setPubCompanyEmail] = useState(employee.companyEmail || '');
@@ -1687,6 +1687,7 @@ export function EmployeeProfile({
           {activeTab === 'revisions' && can(...tabKeys.revisions) && (
             <ProfileRevisionsTab
               employee={employee}
+              entityNames={entities.map(e=>e.name)}
               onAddSalaryRevision={(rev) => {
                 onAddSalaryRevision(employee.id, rev);
                 showToast('Salary revision saved');

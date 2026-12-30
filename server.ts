@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { installAdminAuth } from './server/auth.ts';
 import { createMysqlStore } from './server/mysqlStore.ts';
 import { installScopedWorkspace } from './server/scopedWorkspace.ts';
+import { installPublicHola,installAdminHola } from './server/hola.ts';
 import { ADMIN_TABLE, createMysqlAdminStore } from './server/adminStore.ts';
 
 dotenv.config();
@@ -22,7 +23,7 @@ const isProduction = process.env.NODE_ENV === 'production';
 let ai: GoogleGenAI | undefined;
 function getAi(): GoogleGenAI {
   if (!process.env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY is not configured.');
-  return ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  return ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions:{timeout:17000,retryOptions:{attempts:1}} });
 }
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -34,19 +35,20 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 const ALLOWED_AI_MODELS = new Set([
-  'gemini-helium',
+  'gemini-3.8-flash',
   'gemini-3.5-flash-lite',
-  'gemini-4-hydrogen',
 ]);
 
-const DEFAULT_FALLBACK_CHAIN = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+const DEFAULT_FALLBACK_CHAIN = ['gemini-3.5-flash-lite','gemini-3.8-flash'];
 
 function sanitizeModelChain(rawChain: unknown, defaultFirst?: string): string[] {
   const input = Array.isArray(rawChain) ? rawChain : [];
+  const alias=(m:string)=>m==='gemini-helium'?'gemini-3.5-flash-lite':m==='gemini-4-hydrogen'?'gemini-3.8-flash':m;
+  if(defaultFirst)defaultFirst=alias(defaultFirst);
   const valid = input
-    .map((m) => String(m || '').trim())
+    .map((m) => alias(String(m || '').trim()))
     .filter((m) => ALLOWED_AI_MODELS.has(m));
-  const merged = [...valid];
+  const merged = [...new Set(valid)];
   if (defaultFirst && ALLOWED_AI_MODELS.has(defaultFirst) && !merged.includes(defaultFirst)) {
     merged.unshift(defaultFirst);
   }
@@ -69,14 +71,15 @@ function isQuotaOrRetryableError(err: unknown): { quota: boolean; retryable: boo
     lower.includes('rate limit');
   const retryable =
     quota ||
+    status === 404 || status === 408 || status === 502 ||
     status === 500 ||
     status === 503 ||
     status === 504 ||
     lower.includes('overloaded') ||
     lower.includes('unavailable') ||
     lower.includes('timeout') ||
-    lower.includes('not_found');
-  return { quota, retryable, msg };
+    lower.includes('not_found') || lower.includes('not found') || lower.includes('404') || lower.includes('abort') || lower.includes('empty output') || lower.includes('fetch failed');
+  return { quota, retryable, msg:quota?'Gemini quota or rate limit reached.':status===401||status===403||lower.includes('api key')||lower.includes('permission')?'Gemini credentials or model access rejected. Check GEMINI_API_KEY in Hostinger.':retryable?'AI model unavailable, timed out, or returned no output.':'AI request failed. Verify the model and API key in Hostinger.' };
 }
 
 async function runWithAiFallback(
@@ -89,6 +92,7 @@ async function runWithAiFallback(
   for (const model of modelChain) {
     try {
       const interaction = await getAi().interactions.create(buildParams(model) as never);
+      if(!interaction.output_text?.trim())throw Error('Empty output');
       fallbackTrail.push({ model, status: 'ok' });
       return { interaction, modelUsed: model, fallbackTrail };
     } catch (err) {
@@ -98,7 +102,7 @@ async function runWithAiFallback(
         status: check.quota ? 'quota_limited' : 'error',
         error: check.msg,
       });
-      lastError = err instanceof Error ? err : new Error(check.msg);
+      lastError = new Error(check.msg);
       if (!check.retryable) {
         break;
       }
@@ -247,8 +251,10 @@ async function startServer() {
     ? createMysqlStore(process.env.DATABASE_URL, configuredTable, configuredWorkspace) : null;
   const adminStore = configuredProvider === 'mysql' ? createMysqlAdminStore(process.env.DATABASE_URL, configuredWorkspace) : null;
   const auth = installAdminAuth(app, isProduction, adminStore);
+  installPublicHola(app,mysqlStore);
   app.use('/api', auth.requireAdmin, auth.checkMutation, express.json({ limit: '15mb' }));
   installScopedWorkspace(app, mysqlStore, configuredWorkspace);
+  installAdminHola(app,mysqlStore);
 
   app.post('/api/scan-resume', async (req, res) => {
     try {
@@ -262,7 +268,7 @@ async function startServer() {
       if (!process.env.GEMINI_API_KEY) {
         res.status(503).json({
           error:
-            'AI scanning is unavailable because GEMINI_API_KEY is not configured in Settings > Secrets.',
+            'AI scanning is unavailable because GEMINI_API_KEY is not configured in Hostinger > Environment variables.',
         });
         return;
       }
@@ -353,7 +359,7 @@ async function startServer() {
 
       res.json({ extracted: parsed, modelUsed, fallbackTrail });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to scan document.';
+      const message = isQuotaOrRetryableError(err).msg;
       const fallbackTrail = (err as { fallbackTrail?: unknown })?.fallbackTrail;
       res.status(500).json({ error: message, fallbackTrail });
     }
@@ -371,7 +377,7 @@ async function startServer() {
       if (!process.env.GEMINI_API_KEY) {
         res.status(503).json({
           error:
-            'AI card scanning is unavailable because GEMINI_API_KEY is not configured in Settings > Secrets.',
+            'AI card scanning is unavailable because GEMINI_API_KEY is not configured in Hostinger > Environment variables.',
         });
         return;
       }
@@ -446,7 +452,7 @@ async function startServer() {
 
       res.json({ extracted: parsed, modelUsed, fallbackTrail });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to scan insurance card.';
+      const message = isQuotaOrRetryableError(err).msg;
       const fallbackTrail = (err as { fallbackTrail?: unknown })?.fallbackTrail;
       res.status(500).json({ error: message, fallbackTrail });
     }
@@ -470,29 +476,27 @@ async function startServer() {
       if (!process.env.GEMINI_API_KEY) {
         res.status(503).json({
           error:
-            'AI generation is unavailable because GEMINI_API_KEY is not configured in Settings > Secrets.',
+            'AI generation is unavailable because GEMINI_API_KEY is not configured in Hostinger > Environment variables.',
         });
         return;
       }
 
-      const modelChain = sanitizeModelChain(rawChain, 'gemini-helium');
-      const { interaction, modelUsed, fallbackTrail } = await runWithAiFallback(
-        modelChain,
-        (model) => ({
-          model,
-          system_instruction:
-            typeof systemInstruction === 'string' && systemInstruction.trim()
-              ? systemInstruction.trim().slice(0, 4000)
-              : 'You are an expert HR communications writer for Shreyas Media. Write crisp, warm, professional, ready-to-send text with no markdown fluff unless requested.',
-          input: cleanPrompt,
-          store: false,
-        })
-      );
-
-      const text = interaction.output_text?.trim() || '';
-      res.json({ text, modelUsed, fallbackTrail });
+      const modelChain = sanitizeModelChain(rawChain);
+      const fallbackTrail:Array<{model:string;status:string;error?:string}>=[];
+      let lastError='No AI model returned content.';
+      for(const model of modelChain){
+        try{
+          const result=await getAi().models.generateContent({model,contents:cleanPrompt,config:{
+            systemInstruction:typeof systemInstruction==='string'&&systemInstruction.trim()?systemInstruction.trim().slice(0,4000):'Write concise, professional HR communications for Shreyas Media.',
+            maxOutputTokens:4096,abortSignal:AbortSignal.timeout(17000),httpOptions:{timeout:17000,retryOptions:{attempts:1}}
+          }});
+          const text=result.text?.trim();if(!text)throw Error('Empty output');
+          fallbackTrail.push({model,status:'ok'});res.json({text,modelUsed:model,fallbackTrail});return;
+        }catch(err){const check=isQuotaOrRetryableError(err);lastError=check.msg;fallbackTrail.push({model,status:check.quota?'quota_limited':'error',error:check.msg});if(!check.retryable)break;}
+      }
+      res.status(502).json({error:lastError,fallbackTrail});
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to generate AI response.';
+      const message = isQuotaOrRetryableError(err).msg;
       const fallbackTrail = (err as { fallbackTrail?: unknown })?.fallbackTrail;
       res.status(500).json({ error: message, fallbackTrail });
     }
@@ -523,7 +527,7 @@ async function startServer() {
       if (!process.env.GEMINI_API_KEY) {
         res.status(503).json({
           error:
-            'AI image generation is unavailable because GEMINI_API_KEY is not configured in Settings > Secrets.',
+            'AI image generation is unavailable because GEMINI_API_KEY is not configured in Hostinger > Environment variables.',
         });
         return;
       }
@@ -555,8 +559,9 @@ async function startServer() {
         text: cleanPrompt.slice(0, 6000),
       });
 
-      const interaction = await getAi().interactions.create({
-        model: 'gemini-3.1-flash-lite-image',
+      const imageAi=new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY,httpOptions:{timeout:80000,retryOptions:{attempts:1}}});
+      const interaction = await imageAi.interactions.create({
+        model: 'gemini-3.1-flash-image',
         input: inputBlocks.length === 1 ? cleanPrompt.slice(0, 6000) : (inputBlocks as never),
         response_format: {
           type: 'image',
@@ -591,10 +596,10 @@ async function startServer() {
       res.json({
         imageUrl: `data:${mimeType};base64,${outputImg.data}`,
         mimeType,
-        modelUsed: 'gemini-3.1-flash-lite-image',
+        modelUsed: 'gemini-3.1-flash-image',
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unable to generate poster image.';
+      const message = isQuotaOrRetryableError(err).msg;
       res.status(500).json({ error: message });
     }
   });

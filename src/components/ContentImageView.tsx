@@ -1,3 +1,4 @@
+import {completedYearsAt,anniversaryHashtag} from '../utils/anniversary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -92,6 +93,13 @@ async function renderBrandedPosterToPng(params: {
 
   const { w, h } = ratioMeta;
   const { template, employee } = params;
+  if(isSafeImageOrDocUrl(template.referenceImageDataUrl)){
+    const image=await loadHtmlImage(template.referenceImageDataUrl!);
+    if(!image)return '';
+    canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+    ctx.drawImage(image,0,0);return canvas.toDataURL('image/png');
+  }
+
 
   // Background gradient
   const grad = ctx.createLinearGradient(0, 0, w, h);
@@ -100,36 +108,6 @@ async function renderBrandedPosterToPng(params: {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Optional template reference background image
-  if (isSafeImageOrDocUrl(template.referenceImageDataUrl)) {
-    const bgImg = await loadHtmlImage(template.referenceImageDataUrl!);
-    if (bgImg) {
-      const scale = Math.max(w / bgImg.width, h / bgImg.height);
-      const dw = bgImg.width * scale;
-      const dh = bgImg.height * scale;
-      ctx.save();
-      ctx.globalAlpha = 0.55;
-      ctx.drawImage(bgImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      ctx.restore();
-      const overlay = ctx.createLinearGradient(0, 0, 0, h);
-      overlay.addColorStop(0, 'rgba(9,15,29,0.55)');
-      overlay.addColorStop(1, 'rgba(9,15,29,0.78)');
-      ctx.fillStyle = overlay;
-      ctx.fillRect(0, 0, w, h);
-    }
-  } else {
-    // Subtle decorative geometric glows
-    ctx.save();
-    ctx.globalAlpha = 0.16;
-    ctx.fillStyle = template.accentColor || '#f4b400';
-    ctx.beginPath();
-    ctx.arc(w * 0.85, h * 0.14, Math.min(w, h) * 0.24, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(w * 0.12, h * 0.86, Math.min(w, h) * 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
 
   // Border frame
   ctx.strokeStyle = template.accentColor || '#f4b400';
@@ -300,9 +278,12 @@ export function ContentImageView({
   const selectedTemplate =
     templates.find((t) => t.id === selectedTplId) || templates[0] || null;
 
+  const masterMode=Boolean(isSafeImageOrDocUrl(selectedTemplate?.referenceImageDataUrl));
+  const anniversaryYears=selectedEmployee?completedYearsAt(selectedEmployee.joiningDate):0;
   // Populate headline/subtext automatically when employee or template changes
   useEffect(() => {
     if (!selectedTemplate) return;
+    setOccasion(selectedTemplate.occasion);setAiImageUrl('');setPreviewMode('branded');
     setHeadline(interpolatePosterText(selectedTemplate.headlineTemplate, selectedEmployee));
     setSubtext(interpolatePosterText(selectedTemplate.subtextTemplate, selectedEmployee));
     setAspectRatio(selectedTemplate.aspectRatio);
@@ -351,6 +332,8 @@ export function ContentImageView({
 
   const handleGenerateAiPoster = async () => {
     if (!selectedTemplate) return;
+    if(masterMode&&(!selectedEmployee||!isSafeImageOrDocUrl(selectedEmployee.dpDataUrl))){setGenError('Select a squad member with an uploaded profile photograph.');return;}
+    if(masterMode&&selectedTemplate.occasion==='Work Anniversary'&&anniversaryYears<1){setGenError('A valid joining date and at least one completed year are required.');return;}
     setGenerating(true);
     setGenError('');
     try {
@@ -358,7 +341,11 @@ export function ContentImageView({
         ? `Employee Name: ${getFullName(selectedEmployee)} (Nickname: ${selectedEmployee.nickname || 'N/A'}), Squad ID: ${selectedEmployee.squadId}, Role: ${selectedEmployee.designation}, Department: ${selectedEmployee.department}, Entity: ${selectedEmployee.entity}.`
         : 'Audience: Shreyas Media Squad.';
 
-      const finalPrompt = [
+      const finalPrompt = masterMode ? [
+        "Edit the FIRST attached image as the complete company master artwork, not a style reference. Replace only the original employee portrait with the SECOND image, preserving the new employee likeness and original composition. Keep typography, positions, colors, texture, visual hierarchy, company logos and all unchanged text exactly as in the master. Never overlay a generic avatar, border, title or greeting.",
+        `Replace name with ${selectedEmployee?getFullName(selectedEmployee):""} and designation with ${selectedEmployee?.designation||""}.`,
+        selectedTemplate.occasion==="Work Anniversary"?`Replace the year count with ${anniversaryYears} ${anniversaryYears===1?"YEAR":"YEARS"} and update the original anniversary hashtag to ${anniversaryHashtag(anniversaryYears)}. Preserve the rest of the original copy.`:"Replace only the personal details appropriate to the occasion; preserve all other existing copy.",
+      ].join("\n") : [
         `Design a high-resolution, print-quality ${occasion} celebration poster for Shreyas Media.`,
         `Design Style Reference: ${selectedTemplate.stylePrompt}`,
         `Color Palette: Primary ${selectedTemplate.primaryColor}, Accent ${selectedTemplate.accentColor}, Text ${selectedTemplate.textColor}.`,
@@ -380,14 +367,15 @@ export function ContentImageView({
 
       const res = await fetch('/api/ai-generate-image', {
         method: 'POST',
+        signal:AbortSignal.timeout(90000),
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ShreyasHRMS' },
         body: JSON.stringify({
           prompt: finalPrompt,
           aspectRatio,
-          referenceImageDataUrl: useRefImage
+          referenceImageDataUrl: (masterMode||useRefImage)
             ? selectedTemplate.referenceImageDataUrl
             : undefined,
-          employeePhotoDataUrl: useEmpPhoto ? selectedEmployee?.dpDataUrl : undefined,
+          employeePhotoDataUrl: (masterMode||useEmpPhoto) ? selectedEmployee?.dpDataUrl : undefined,
         }),
       });
       const body = (await res.json().catch(() => ({}))) as {
@@ -397,23 +385,14 @@ export function ContentImageView({
       if (!res.ok || !body.imageUrl) {
         throw new Error(body.error || 'AI poster generation failed.');
       }
-      setAiImageUrl(body.imageUrl);
+      const generatedImage=await loadHtmlImage(body.imageUrl);
+      if(!generatedImage)throw Error('The returned image could not be loaded. Try again.');
+      const out=document.createElement('canvas');out.width=generatedImage.naturalWidth;out.height=generatedImage.naturalHeight;out.getContext('2d')!.drawImage(generatedImage,0,0);
+      setAiImageUrl(out.toDataURL('image/png'));
       setPreviewMode('ai');
-      onSavePoster({
-        title: `${occasion} — ${selectedEmployee ? getFullName(selectedEmployee) : selectedTemplate.name}`,
-        occasion,
-        employeeId: selectedEmployee?.id,
-        squadId: selectedEmployee?.squadId,
-        employeeName: selectedEmployee ? getFullName(selectedEmployee) : undefined,
-        templateId: selectedTemplate.id,
-        aspectRatio,
-        imageUrl: body.imageUrl,
-        promptUsed: finalPrompt,
-        mode: 'ai',
-      });
-      showToast('AI poster generated & saved to Gallery!');
+      showToast('AI poster generated. Review the result before saving.');
     } catch (err) {
-      setGenError(err instanceof Error ? err.message : 'Unable to generate poster.');
+      setGenError(err instanceof Error&&err.name==='TimeoutError'?'Image generation timed out. Try again after checking your Gemini quota.':err instanceof Error ? err.message : 'Unable to generate poster.');
     } finally {
       setGenerating(false);
     }
@@ -564,7 +543,7 @@ export function ContentImageView({
             />
             <button
               type="button"
-              onClick={handleApplyCommand}
+              disabled={generating} onClick={handleApplyCommand}
               className="h-10 rounded-full bg-[#0b57d0] px-5 text-[13px] font-medium text-white hover:bg-[#0842a0] whitespace-nowrap shrink-0"
             >
               Match Squad ID
@@ -580,7 +559,7 @@ export function ContentImageView({
                     Select Squad Member
                   </label>
                   <select
-                    value={selectedEmpId}
+                    disabled={generating} value={selectedEmpId}
                     onChange={(e) => setSelectedEmpId(e.target.value)}
                     className="mt-1 h-10 w-full rounded-xl border border-[#dce2ea] bg-white px-3 text-[13px] outline-none focus:border-[#0b57d0]"
                   >
@@ -596,7 +575,7 @@ export function ContentImageView({
                 <div>
                   <label className="text-[12px] font-medium text-[#5f6368]">Occasion</label>
                   <select
-                    value={occasion}
+                    disabled={generating} value={occasion}
                     onChange={(e) => {
                       const nextOcc = e.target.value as PosterOccasion;
                       setOccasion(nextOcc);
@@ -605,7 +584,7 @@ export function ContentImageView({
                     }}
                     className="mt-1 h-10 w-full rounded-xl border border-[#dce2ea] bg-white px-3 text-[13px] outline-none focus:border-[#0b57d0]"
                   >
-                    {POSTER_OCCASIONS.map((o) => (
+                    {POSTER_OCCASIONS.filter(o=>templates.some(t=>t.occasion===o)).map((o) => (
                       <option key={o} value={o}>
                         {o}
                       </option>
@@ -618,7 +597,7 @@ export function ContentImageView({
                 <div>
                   <label className="text-[12px] font-medium text-[#5f6368]">Design Template</label>
                   <select
-                    value={selectedTplId}
+                    disabled={generating} value={selectedTplId}
                     onChange={(e) => setSelectedTplId(e.target.value)}
                     className="mt-1 h-10 w-full rounded-xl border border-[#dce2ea] bg-white px-3 text-[13px] outline-none focus:border-[#0b57d0]"
                   >
@@ -633,7 +612,7 @@ export function ContentImageView({
                 <div>
                   <label className="text-[12px] font-medium text-[#5f6368]">Aspect Ratio</label>
                   <select
-                    value={aspectRatio}
+                    disabled={masterMode} value={aspectRatio}
                     onChange={(e) => setAspectRatio(e.target.value as PosterAspectRatio)}
                     className="mt-1 h-10 w-full rounded-xl border border-[#dce2ea] bg-white px-3 text-[13px] outline-none focus:border-[#0b57d0]"
                   >
@@ -646,6 +625,7 @@ export function ContentImageView({
                 </div>
               </div>
 
+              {masterMode?<div className="rounded-xl border bg-[#f8fafd] p-3 text-sm">Your uploaded artwork is shown unchanged. AI replaces only the portrait and personal details.{selectedTemplate?.occasion==='Work Anniversary'&&selectedEmployee&&<p className="mt-2 font-medium">{anniversaryYears} completed {anniversaryYears===1?'year':'years'} · {anniversaryHashtag(anniversaryYears)}</p>}<p className="mt-2 text-xs text-[#5f6368]">Review the edited artwork before saving.</p></div>:<>
               <div>
                 <label className="text-[12px] font-medium text-[#5f6368]">Poster Headline</label>
                 <input
@@ -700,6 +680,7 @@ export function ContentImageView({
                 </label>
               </div>
 
+              </>}
               {genError && <p className="text-[12.5px] text-[#b3261e]">{genError}</p>}
 
               <div className="flex flex-col gap-2 pt-1">
@@ -717,11 +698,11 @@ export function ContentImageView({
                     {generating ? 'Generating AI Poster…' : 'Generate AI Poster'}
                   </span>
                 </button>
-                <button
+                {!masterMode&&<button
                   type="button"
-                  disabled={!brandedPreviewUrl || !selectedTemplate}
+                  disabled={masterMode||!brandedPreviewUrl || !selectedTemplate}
                   onClick={() => {
-                    if (!selectedTemplate || !brandedPreviewUrl) return;
+                    if (masterMode||!selectedTemplate || !brandedPreviewUrl) return;
                     onSavePoster({
                       title: `${occasion} — ${selectedEmployee ? getFullName(selectedEmployee) : selectedTemplate.name}`,
                       occasion,
@@ -740,7 +721,8 @@ export function ContentImageView({
                 >
                   <Layers className="h-4 w-4 text-[#0b57d0]" aria-hidden="true" />
                   <span>Save Instant Template Poster</span>
-                </button>
+                </button>}
+                {aiImageUrl&&selectedTemplate&&<button className="rounded-full border px-4 py-2 text-sm" onClick={()=>{onSavePoster({title:`${occasion} — ${selectedEmployee?getFullName(selectedEmployee):selectedTemplate.name}`,occasion,employeeId:selectedEmployee?.id,squadId:selectedEmployee?.squadId,employeeName:selectedEmployee?getFullName(selectedEmployee):undefined,templateId:selectedTemplate.id,aspectRatio,imageUrl:aiImageUrl,promptUsed:"Reviewed AI poster",mode:"ai"});showToast("Saved to Gallery");}}>Save AI Poster</button>}
               </div>
             </section>
 
@@ -757,7 +739,7 @@ export function ContentImageView({
                         : 'text-[#5f6368]'
                     }`}
                   >
-                    Instant Template
+                    {masterMode?"Original Master":"Instant Template"}
                   </button>
                   <button
                     type="button"
@@ -773,7 +755,7 @@ export function ContentImageView({
                   </button>
                 </div>
 
-                {activeDisplayUrl && (
+                {activeDisplayUrl && (!masterMode||previewMode==='ai') && (
                   <div className="flex flex-wrap items-center gap-2">
                     <a
                       href={activeDisplayUrl}

@@ -163,7 +163,7 @@ export function buildDocumentsFromHolaPayload(payload: HolaSubmissionPayload) {
 
 interface HolaOnboardingProps {
   invite: InviteRecord;
-  onSubmit: (payload: HolaSubmissionPayload) => void;
+  onSubmit: (payload: HolaSubmissionPayload) => void | Promise<void>;
   onExitPreview?: () => void;
   isAdminPreview?: boolean;
 }
@@ -235,6 +235,8 @@ export function HolaOnboarding({
   const initialFirst = nameParts[0] || '';
   const initialLast = nameParts.slice(1).join(' ');
 
+  const [submitting,setSubmitting]=useState(false);
+  const [submitError,setSubmitError]=useState('');
   const [step, setStep] = useState<HolaStepId>('welcome');
   const [session, setSession] = useState<HolaSessionState>(() =>
     loadOrCreateSession(invite.token)
@@ -360,8 +362,11 @@ export function HolaOnboarding({
     }));
   };
 
-  const handleFinalSubmit = () => {
-    onSubmit(form);
+  const handleFinalSubmit = async () => {
+    if(submitting||!dnaDone||!policiesDone)return;
+    setSubmitting(true);setSubmitError('');
+    try{await onSubmit(form);}catch(e){setSubmitError(e instanceof Error?e.message:'Unable to submit. Please retry.');setSubmitting(false);return;}
+    setSubmitting(false);
     setSession((prev) => ({
       ...prev,
       submittedAt: new Date().toISOString(),
@@ -379,8 +384,8 @@ export function HolaOnboarding({
       activeStep={step}
       unlockedSteps={unlockedSteps}
       onNavigateStep={setStep}
-      onExitPreview={onExitPreview}
-      isAdminPreview={isAdminPreview}
+      onExitPreview={undefined}
+      isAdminPreview={false}
       footerNote={meta.footerNote}
       copyrightNote={meta.copyrightNote}
     >
@@ -460,7 +465,9 @@ export function HolaOnboarding({
               onFieldChange={handleFieldChange}
               onFileChange={handleFileChange}
               onNavigateStep={setStep}
-              onSubmit={handleFinalSubmit}
+              onSubmit={()=>void handleFinalSubmit()}
+              submitting={submitting}
+              submitError={submitError}
             />
           </motion.div>
         )}
@@ -476,8 +483,8 @@ export function HolaOnboarding({
             <HolaCongratsStep
               displayName={form.nickname || form.firstName}
               sessionRef={session.sessionRef}
-              onExitPreview={onExitPreview}
-              isAdminPreview={isAdminPreview}
+              onExitPreview={undefined}
+              isAdminPreview={false}
               onRestart={() => setStep('welcome')}
             />
           </motion.div>

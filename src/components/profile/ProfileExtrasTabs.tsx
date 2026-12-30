@@ -20,7 +20,6 @@ import type {
 } from '../../types/employee';
 import {
   DEPARTMENTS,
-  ENTITIES,
   calculateSalaryBreakdown,
   formatDate,
   formatDateTime,
@@ -134,10 +133,12 @@ export function ProfileNotesTab({
 /* ---------------------- 2. REVISIONS TAB ------------------------ */
 export function ProfileRevisionsTab({
   employee,
+  entityNames,
   onAddSalaryRevision,
   onAddDesignationRevision,
 }: {
   employee: Employee;
+  entityNames: string[];
   onAddSalaryRevision: (rev: Omit<SalaryRevision, 'id' | 'updatedBy'>) => void;
   onAddDesignationRevision: (rev: Omit<DesignationRevision, 'id' | 'updatedBy'>) => void;
 }) {
@@ -365,7 +366,7 @@ export function ProfileRevisionsTab({
             <div>
               <label className="text-[12.5px] font-medium text-[#444746]">Entity</label>
               <select value={newEntity} onChange={(e) => setNewEntity(e.target.value as EntityName)} className={inputClass}>
-                {ENTITIES.map((ent) => <option key={ent} value={ent}>{ent}</option>)}
+                {entityNames.map((ent) => <option key={ent} value={ent}>{ent}</option>)}
               </select>
             </div>
           </div>
