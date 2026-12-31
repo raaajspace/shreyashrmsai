@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {commitHostedWorkspace,fetchHostedWorkspace,VersionChanged,type HostedWorkspace} from '../utils/hostedWorkspace';
 import {equalJson,mergeWorkspace,WorkspaceConflict,type WorkspaceData} from '../utils/workspaceMerge';
 import type {PermissionKey} from '../types/employee';
@@ -52,18 +52,18 @@ export function useHostedSync(initial:HostedWorkspace,local:WorkspaceData,apply:
  }
  useLayoutEffect(()=>{
   applyRef.current=apply;runRef.current=sync;
-  if(!equalJson(latest.current,local)){
+  if(latest.current!==local&&!equalJson(latest.current,local)){
    latest.current=local;
    if(!blocked.current&&!equalJson(baseline.current.data,local)){setStatus(s=>s==='saving'?s:'pending');schedule();}
-  }
+  }else latest.current=local;
  });
  useEffect(()=>{
   alive.current=true;
-  const poll=()=>{if(!blocked.current)void runRef.current();};
+  const poll=()=>{if(!blocked.current&&!document.hidden)void runRef.current();};
   const unload=(event:BeforeUnloadEvent)=>{if(!equalJson(baseline.current.data,latest.current)||running.current&&blocked.current){event.preventDefault();event.returnValue='';}};
   const interval=window.setInterval(poll,5000);
-  window.addEventListener('focus',poll);window.addEventListener('online',poll);window.addEventListener('beforeunload',unload);
-  return()=>{alive.current=false;clearInterval(interval);clearTimeout(timer.current);window.removeEventListener('focus',poll);window.removeEventListener('online',poll);window.removeEventListener('beforeunload',unload);};
+  document.addEventListener('visibilitychange',poll);window.addEventListener('focus',poll);window.addEventListener('online',poll);window.addEventListener('beforeunload',unload);
+  return()=>{alive.current=false;clearInterval(interval);clearTimeout(timer.current);document.removeEventListener('visibilitychange',poll);window.removeEventListener('focus',poll);window.removeEventListener('online',poll);window.removeEventListener('beforeunload',unload);};
  },[]);
  const discardPending=async()=>{
   if(running.current)return;
@@ -76,5 +76,6 @@ export function useHostedSync(initial:HostedWorkspace,local:WorkspaceData,apply:
   for(let i=0;i<40;i++){if(blocked.current)return false;if(!running.current){if(equalJson(baseline.current.data,latest.current))return true;return runRef.current();}await new Promise(r=>setTimeout(r,125));}
   return false;
  };
- return {status,message,lastSaved,retry:()=>void runRef.current(),discardPending,flush,hasPending:!equalJson(baseline.current.data,local)};
+ const hasPending=useMemo(()=>!equalJson(baseline.current.data,local),[local,status,lastSaved]);
+ return {status,message,lastSaved,retry:()=>void runRef.current(),discardPending,flush,hasPending};
 }

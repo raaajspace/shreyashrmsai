@@ -502,7 +502,7 @@ export function DashboardShell({
     }
   });
   const [dbSyncPrefs, setDbSyncPrefs] = useState<DatabaseSyncPreferences>(loadDatabaseSyncPrefs);
-  const [,refreshExtras]=useState(0);
+  const [extrasRevision,refreshExtras]=useState(0);
   useEffect(()=>{const refresh=()=>refreshExtras(v=>v+1);window.addEventListener('workspace-extras-changed',refresh);return()=>window.removeEventListener('workspace-extras-changed',refresh);},[]);
 
   // Both verified hosted roles have full access. Legacy browser admin
@@ -2666,9 +2666,12 @@ export function DashboardShell({
     };
   };
 
-  const current=buildWorkspaceSnapshot();
-  // Scoped roles may use AI but only the configuration-owning role can write model settings.
-  if(permissions!==null&&!permissions.includes('settings.checklists'))current.data.aiConfigs=hosted.data.aiConfigs;
+  const current=useMemo(()=>{
+    const value=buildWorkspaceSnapshot();
+    // Scoped roles may use AI but only the configuration-owning role can write model settings.
+    if(permissions!==null&&!permissions.includes('settings.checklists'))value.data.aiConfigs=hosted.data.aiConfigs;
+    return value;
+  },[employees,invites,settings,festivals,reminders,entities,departments,workspaceLogs,internalNotes,ktItems,workspaceDefaults,payslipTemplate,payrollRuns,sharedPayrollDrafts,letterTemplates,posterTemplates,generatedPosters,contacts,stagedImports,customFields,customFieldValues,managedAssets,reimbursements,employeeRequests,trashedEmployees,readNotifIds,extrasRevision,dbSyncPrefs.workspaceKey,permissions,hosted]);
   const sync=useHostedSync(hosted,current.data,data=>applyWorkspaceSnapshot({...current,data}),permissions);
   const safeSignOut=async()=>{if(await sync.flush()||window.confirm('Some changes are not saved. Cancel to keep this tab open and retry, or sign out and discard them.'))onSignOut();};
   const downloadPending=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(buildWorkspaceSnapshot(),null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='HRMS-pending-workspace.json';a.click();URL.revokeObjectURL(url);};
