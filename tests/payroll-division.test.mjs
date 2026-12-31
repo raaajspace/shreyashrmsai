@@ -74,3 +74,46 @@ test('monthly payroll import supports gross change, PF choice, and separate addi
  assert.equal(roundtrip.employeePf,emp.salaryConfig.employeePf);
  assert.deepEqual(emp,saved);
 });
+
+test('current default uses Basic + Other (DA) wages and the configured cap, PT follows salary slabs',async()=>{
+ const {defaultPt,applyPtPolicy,editPt}=await import('../src/utils/payrollDivision.ts');
+ const blank=blankEmployee().salaryConfig;
+ const fresh=withGross(blank,33000);
+ assert.deepEqual(pick(fresh),[16500,13200,3300]);
+ assert.equal(fresh.pt,200);
+ const on=choosePf(fresh,true);
+ assert.equal(on.employeePf,2376);assert.equal(on.employerPf,2376);
+ assert.equal(calculateSalaryBreakdown(on,0).netSalary,30424);
+ assert.equal(withGross(on,50000).employeePf,3000);
+ assert.equal(withGross(on,50000,{pfCalculation:'basic-da-uncapped'}).employeePf,3600);
+ assert.equal(choosePf(fresh,true,{pfCalculation:'fixed',defaultEmployeePf:2160,defaultEmployerPf:2160}).employeePf,2160);
+ assert.deepEqual([0,15000,15001,20000,20001].map(n=>defaultPt(n)),[0,0,150,150,200]);
+ assert.equal(withGross(editPt(fresh,0),50000).pt,0);
+ assert.equal(applyPtPolicy(editPt(fresh,0)).pt,200);
+ assert.equal(calculateSalaryBreakdown(choosePf(fresh,false),0).netSalary,32800);
+});
+test('optional TDS is present only for positive deductions and blank input is not a stored-data rewrite',async()=>{
+ const {payslipDeductionLines}=await import('../src/utils/payslipUtils.ts');
+ const {blankZero}=await import('../src/utils/numberInput.ts');
+ const base={employeePf:2376,pt:200,tds:0,lopDeduction:0,advanceDeduction:0,customDeductions:[]};
+ assert.deepEqual(payslipDeductionLines(base).map(r=>r.label),['Provident Fund','PT']);
+ assert.deepEqual(payslipDeductionLines({...base,tds:1500}).map(r=>r.label),['Provident Fund','PT','TDS']);
+ assert.equal(base.tds,0);
+ for(const v of [0,'0','0.00',''])assert.equal(blankZero(v),'');
+ for(const v of [150,'150',-5,'2.5'])assert.equal(blankZero(v),v);
+});
+test('CSV salary import auto-computes current deductions and a blank TDS column clears that month only',()=>{
+ const fresh=choosePf(withGross(blankEmployee().salaryConfig,33000),true);
+ const emp=employee({...fresh,tds:1000});
+ const saved=structuredClone(emp);
+ const result=parseSalaryFileCsv('Squad ID,Gross Salary,PF Applicable,TDS\nTEST-1,35000,Yes,',[emp],'2026-12',31).updates.example;
+ assert.equal(result.employeePf,2520);
+ assert.equal(result.pt,200);
+ assert.equal(result.tds,0);
+ assert.equal(computePayrollRowTotals(result).netSalary,32280);
+ assert.deepEqual(emp,saved);
+ const template=buildSalarySheetTemplateCsv([emp],'2026-12',31);
+ assert.match(template,/1000/);
+ const roundtrip=parseSalaryFileCsv(template,[emp],'2026-12',31).updates.example;
+ assert.equal(roundtrip.tds,1000);
+});

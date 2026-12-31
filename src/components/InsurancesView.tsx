@@ -1,3 +1,4 @@
+import {NumberInput} from './NumberInput';
 import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -1180,8 +1181,7 @@ export function InsurancesView({
                         <div className="grid grid-cols-2 gap-2.5">
                           <div>
                             <label className="text-[12px] font-medium text-[#5f6368]">Age</label>
-                            <input
-                              type="number"
+                            <NumberInput
                               min={0}
                               value={activeItem.draft.age ?? ''}
                               onChange={(e) =>
@@ -1217,8 +1217,7 @@ export function InsurancesView({
 
                         <div>
                           <label className="text-[12px] font-medium text-[#5f6368]">Sum Insured (₹)</label>
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             value={activeItem.draft.sumInsured}
                             onChange={(e) =>

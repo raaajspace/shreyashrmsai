@@ -3,6 +3,7 @@ import { getFullName } from '../utils/hrms';
 import { isSafeImageOrDocUrl } from '../utils/settingsDefaults';
 import {
   DEFAULT_PAYSLIP_TEMPLATE,
+  payslipDeductionLines,
   PAYSLIP_THEME_STYLES,
   formatDisplayPayDate,
   formatINRWithPaise,
@@ -123,34 +124,14 @@ export function PayslipDocument({
   const earningsRows: Array<{ label: string; amount: number }> = [
     { label: template.basicLabel || 'Basic', amount: payslip.basicSalary },
     { label: template.hraLabel || 'House Rent Allowance', amount: payslip.hra },
-    { label: template.otherAllowancesLabel || 'Special Allowance', amount: payslip.otherAllowances },
-    ...(payslip.additions || []).map((item) => ({
+    { label: template.otherAllowancesLabel || 'Other Allowances', amount: payslip.otherAllowances },
+    ...(payslip.additions || []).filter(item=>item.amount>0).map((item) => ({
       label: item.label,
       amount: item.amount,
     })),
   ];
 
-  const deductionRows: Array<{ label: string; amount: number }> = [
-    { label: template.tdsLabel || 'Income Tax', amount: payslip.tds },
-    { label: template.pfLabel || 'Provident Fund', amount: payslip.employeePf },
-    { label: template.ptLabel || 'PT', amount: payslip.pt },
-  ];
-
-  if (payslip.lopDeduction > 0) {
-    deductionRows.push({
-      label: template.lopLabel || 'LOP Deduction',
-      amount: payslip.lopDeduction,
-    });
-  }
-  if (payslip.advanceDeduction > 0) {
-    deductionRows.push({
-      label: template.advanceLabel || 'Salary Advance',
-      amount: payslip.advanceDeduction,
-    });
-  }
-  for (const item of payslip.customDeductions || []) {
-    deductionRows.push({ label: item.label, amount: item.amount });
-  }
+  const deductionRows=payslipDeductionLines(payslip,template);
 
   const maxRows = Math.max(earningsRows.length, deductionRows.length);
 
@@ -347,7 +328,7 @@ export function PayslipDocument({
                       <>
                         <span className="text-[#374151]">{row.label}</span>
                         <span className="font-semibold text-[#111827] tabular-nums whitespace-nowrap">
-                          {formatINRWithPaise(row.amount)}
+                          {row.amount!==0?formatINRWithPaise(row.amount):''}
                         </span>
                       </>
                     ) : (
@@ -381,7 +362,7 @@ export function PayslipDocument({
                       <>
                         <span className="text-[#374151]">{row.label}</span>
                         <span className="font-semibold text-[#111827] tabular-nums whitespace-nowrap">
-                          {formatINRWithPaise(row.amount)}
+                          {row.amount!==0?formatINRWithPaise(row.amount):''}
                         </span>
                       </>
                     ) : (
@@ -400,7 +381,7 @@ export function PayslipDocument({
       </div>
 
       {/* Employer PF informational line (optional) */}
-      {template.showEmployerPf && (
+      {template.showEmployerPf && payslip.employerPf>0 && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-dashed border-[#d1d5db] px-4 py-2 text-[12.5px] text-[#4b5563] break-inside-avoid">
           <span>{template.employerPfLabel || 'Employer PF Contribution (Informational)'}</span>
           <span className="font-semibold text-[#111827] tabular-nums">

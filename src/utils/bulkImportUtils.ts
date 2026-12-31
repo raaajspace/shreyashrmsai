@@ -1,4 +1,4 @@
-import {importedEarnings,importedPf,parsePfChoice,isPfEnabled,payrollPolicy,type PayrollPolicy} from './payrollDivision.ts';
+import {importedEarnings,importedPf,parsePfChoice,isPfEnabled,defaultPt,type PayrollPolicy} from './payrollDivision.ts';
 import {departmentOptions,isAssignableDepartment,type DepartmentRecord} from './departments.ts';
 import type {
   BloodGroup,
@@ -127,6 +127,7 @@ export interface BulkImportRowData {
   employerPf: number;
   pfEnabled?: boolean;
   pfManual?: boolean;
+  ptManual?: boolean;
   tds: number;
   pt: number;
   workingDays: number;
@@ -412,7 +413,8 @@ export function parseCsvToStagedRows(
       panNumber: get('panNumber').toUpperCase(),
       ...contribution,
       tds: parseNumberCell(get('tds'), 0),
-      pt: parseNumberCell(get('pt'), salary.grossSalary > 0 ? payrollPolicy(defaults).defaultPt : 0),
+      pt: parseNumberCell(get('pt'),defaultPt(salary.grossSalary,defaults)),
+      ptManual: get('pt')!=='' ,
       workingDays: Math.max(1, Math.min(31, parseNumberCell(get('workingDays'), defaultWorkingDays))),
       insuranceProvider: get('insuranceProvider'),
       insurancePolicyNumber: get('insurancePolicyNumber'),
@@ -535,6 +537,7 @@ export function buildActiveEmployeeFromImport(
       ...(row.pfManual!==undefined?{pfManual:row.pfManual}:{}),
       tds: Math.max(0, row.tds),
       pt: Math.max(0, row.pt),
+      ...(row.ptManual!==undefined?{ptManual:row.ptManual}:{}),
       workingDays: Math.max(1, Math.min(31, row.workingDays || 30)),
       lopDays: 0,
     },

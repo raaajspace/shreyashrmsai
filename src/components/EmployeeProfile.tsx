@@ -1,3 +1,4 @@
+import {NumberInput} from './NumberInput';
 import type {PayrollPolicy} from '../utils/payrollDivision';
 import {useDepartmentSelection} from './DepartmentsContext';
 import type { PermissionKey } from '../types/employee';
@@ -1620,8 +1621,7 @@ export function EmployeeProfile({
                   </div>
                   <div>
                     <label className="text-[12px] font-medium text-[#5f6368]">Sum Insured (₹)</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       value={insuranceDraft.sumInsured}
                       onChange={(e) =>

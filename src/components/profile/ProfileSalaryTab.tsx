@@ -1,3 +1,6 @@
+import {PayrollPtField} from '../PayrollPtField';
+import {OptionalTdsField} from '../OptionalTdsField';
+import {NumberInput} from '../NumberInput';
 import {withGross,editEarnings,editPf,isPfEnabled,payrollPolicy,type PayrollPolicy} from '../../utils/payrollDivision';
 import {PayrollPfControl} from '../PayrollPfControl';
 import { useEffect, useState } from 'react';
@@ -66,7 +69,7 @@ export function ProfileSalaryTab({
   const breakdown = calculateSalaryBreakdown(draft, monthlyAdvDeduction);
 
   const policy = payrollPolicy(payrollDefaults);
-  const updateNum = (field: Exclude<keyof SalaryConfig,'pfEnabled'|'pfManual'>, raw: string) => {
+  const updateNum = (field: Exclude<keyof SalaryConfig,'pfEnabled'|'pfManual'|'ptManual'>, raw: string) => {
     const val = Math.max(0, Number(raw) || 0);
     setDraft(prev=>{
       if(field==='grossSalary') return withGross(prev,val,payrollDefaults);
@@ -115,18 +118,24 @@ export function ProfileSalaryTab({
     setAdvProofUrl(dataUrl);
   };
 
-  const fields: { label: string; key: Exclude<keyof SalaryConfig,'pfEnabled'|'pfManual'>; hint?: string }[] = [
+  const fields: { label: string; key: Exclude<keyof SalaryConfig,'pfEnabled'|'pfManual'|'ptManual'>; hint?: string }[] = [
     { label: 'Gross Salary (Monthly ₹)', key: 'grossSalary' },
     { label: 'Basic Salary (₹)', key: 'basicSalary', hint: `${policy.basicPercent}% of gross by default` },
     { label: 'HRA (₹)', key: 'hra', hint: `${policy.hraPercent}% of gross by default` },
-    { label: 'DA / Other Allowances (₹)', key: 'otherAllowances', hint: `${100-policy.basicPercent-policy.hraPercent}% of gross by default` },
+    { label: 'Other Allowances (₹)', key: 'otherAllowances', hint: `${100-policy.basicPercent-policy.hraPercent}% of gross by default` },
     { label: 'Employee PF (₹)', key: 'employeePf' },
     { label: 'Employer PF (₹)', key: 'employerPf' },
-    { label: 'TDS (₹)', key: 'tds' },
-    { label: 'Professional Tax / PT (₹)', key: 'pt' },
     { label: 'Number of Working Days', key: 'workingDays' },
     { label: 'LOP Days', key: 'lopDays', hint: 'Auto-calculates LOP deduction' },
   ];
+
+  const renderFields = (start:number,end?:number) => fields.slice(start,end).map(field=>(
+    <label key={field.key} className="block text-[12.5px] font-medium text-[#444746]">
+      {field.label}
+      <NumberInput min={0} value={draft[field.key]} disabled={!canConfigure||(['employeePf','employerPf'].includes(field.key)&&!isPfEnabled(draft))} onChange={e=>updateNum(field.key,e.target.value)} className="mt-1.5 h-10 w-full rounded-[8px] border border-[#d6dce4] px-3 text-[14px] text-[#1f1f1f] tabular-nums outline-none focus:border-[#0b57d0]"/>
+      {field.hint&&<span className="mt-1 block text-[11.5px] font-normal text-[#5f6368]">{field.hint}</span>}
+    </label>
+  ));
 
   return (
     <div className="space-y-8">
@@ -135,28 +144,28 @@ export function ProfileSalaryTab({
         <div className="rounded-[18px] border border-[#e5e8ec] bg-[#f8fafd] p-4">
           <p className="text-[12.5px] text-[#5f6368]">Gross Salary</p>
           <p className="mt-1.5 font-display text-[24px] font-medium text-[#1f1f1f] tabular-nums">
-            {formatINR(draft.grossSalary)}
+            {draft.grossSalary>0?formatINR(draft.grossSalary):"—"}
           </p>
         </div>
         <div className="rounded-[18px] border border-[#e5e8ec] bg-[#f8fafd] p-4">
           <p className="text-[12.5px] text-[#5f6368]">Monthly Deductions</p>
           <p className="mt-1.5 font-display text-[24px] font-medium text-[#b3261e] tabular-nums">
-            {formatINR(breakdown.totalDeductions)}
+            {draft.grossSalary>0?formatINR(breakdown.totalDeductions):"—"}
           </p>
-          <p className="mt-0.5 text-[11.5px] text-[#5f6368] tabular-nums">
-            LOP: {formatINR(breakdown.lopDeduction)} · Adv: {formatINR(monthlyAdvDeduction)}
-          </p>
+          {(breakdown.lopDeduction>0||monthlyAdvDeduction>0)&&<p className="mt-0.5 text-[11.5px] text-[#5f6368] tabular-nums">
+            {[breakdown.lopDeduction>0?'LOP: '+formatINR(breakdown.lopDeduction):'',monthlyAdvDeduction>0?'Adv: '+formatINR(monthlyAdvDeduction):''].filter(Boolean).join(' · ')}
+          </p>}
         </div>
         <div className="rounded-[18px] border border-[#c2d7fa] bg-[#e8f0fe] p-4">
           <p className="text-[12.5px] text-[#0b57d0]">Calculated Net Salary</p>
           <p className="mt-1.5 font-display text-[24px] font-semibold text-[#0b57d0] tabular-nums">
-            {formatINR(breakdown.netSalary)}
+            {draft.grossSalary>0?formatINR(breakdown.netSalary):"—"}
           </p>
         </div>
         <div className="rounded-[18px] border border-[#e5e8ec] bg-[#f8fafd] p-4">
           <p className="text-[12.5px] text-[#5f6368]">Monthly CTC (+Employer PF)</p>
           <p className="mt-1.5 font-display text-[24px] font-medium text-[#1f1f1f] tabular-nums">
-            {formatINR(breakdown.ctcMonthly)}
+            {draft.grossSalary>0?formatINR(breakdown.ctcMonthly):"—"}
           </p>
         </div>
       </div>
@@ -193,33 +202,33 @@ export function ProfileSalaryTab({
           </div>
         )}
 
-        <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="sm:col-span-2 lg:col-span-3"><PayrollPfControl value={draft} policy={payrollDefaults} onChange={setDraft} disabled={!canConfigure}/></div>
-          {fields.map((field) => (
-            <div key={field.key}>
-              <label className="block text-[12.5px] font-medium text-[#444746]">
-                {field.label}
-              </label>
-              <input
-                type="number"
-                min={0}
-                value={draft[field.key]}
-                disabled={!canConfigure || (['employeePf','employerPf'].includes(field.key)&&!isPfEnabled(draft))}
-                onChange={(e) => updateNum(field.key, e.target.value)}
-                className="mt-1.5 h-10 w-full rounded-[8px] border border-[#d6dce4] px-3 text-[14px] text-[#1f1f1f] tabular-nums outline-none focus:border-[#0b57d0]"
-              />
-              {field.hint && (
-                <p className="mt-1 text-[11.5px] text-[#5f6368]">{field.hint}</p>
-              )}
+        <div className="mt-5 space-y-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {renderFields(0,1)}
+          </div>
+          <div>
+            <h4 className="mb-2 text-sm font-semibold text-[#1f1f1f]">Additions</h4>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {renderFields(1,4)}
             </div>
-          ))}
-
+          </div>
+          <div>
+            <h4 className="mb-2 text-sm font-semibold text-[#1f1f1f]">Deductions</h4>
+            <PayrollPfControl value={draft} policy={payrollDefaults} onChange={setDraft} disabled={!canConfigure}/>
+            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {renderFields(4,6)}
+              <PayrollPtField value={draft} onChange={setDraft} policy={payrollDefaults} disabled={!canConfigure}/>
+              <OptionalTdsField key={employee.id} value={draft.tds} onChange={value=>setDraft(prev=>({...prev,tds:value}))} disabled={!canConfigure}/>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {renderFields(6)}
           <div>
             <label className="block text-[12.5px] font-medium text-[#444746]">
               Salary Advance Deduction (Auto)
             </label>
             <div className="mt-1.5 flex h-10 items-center justify-between rounded-[8px] border border-[#e5e8ec] bg-[#f8fafd] px-3 text-[14px] font-medium text-[#1f1f1f] tabular-nums">
-              <span>{formatINR(monthlyAdvDeduction)}</span>
+              <span>{monthlyAdvDeduction>0?formatINR(monthlyAdvDeduction):''}</span>
               <span className="text-[11.5px] font-normal text-[#5f6368]">From advances</span>
             </div>
           </div>
@@ -229,9 +238,10 @@ export function ProfileSalaryTab({
               LOP Deduction Amount (Auto)
             </label>
             <div className="mt-1.5 flex h-10 items-center justify-between rounded-[8px] border border-[#e5e8ec] bg-[#f8fafd] px-3 text-[14px] font-medium text-[#1f1f1f] tabular-nums">
-              <span>{formatINR(breakdown.lopDeduction)}</span>
+              <span>{breakdown.lopDeduction>0?formatINR(breakdown.lopDeduction):''}</span>
               <span className="text-[11.5px] font-normal text-[#5f6368]">{formatINR(breakdown.perDay)}/day</span>
             </div>
+          </div>
           </div>
         </div>
       </section>
@@ -369,7 +379,7 @@ export function ProfileSalaryTab({
             }
           }} className="space-y-2 border-t pt-4">
             <h4 className="font-medium">Record repayment outside payroll</h4>
-            <label className="block text-sm">Amount (₹)<input type="number" min="1" step="1" max={balance} required value={repayment} onChange={e=>setRepayment(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
+            <label className="block text-sm">Amount (₹)<NumberInput min="1" step="1" max={balance} required value={repayment} onChange={e=>setRepayment(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
             <label className="block text-sm">Transaction reference / notes<input required value={repaymentReference} onChange={e=>setRepaymentReference(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/></label>
             <button className="rounded-full bg-[#0b57d0] px-4 py-2 text-sm text-white" type="submit">Record repayment</button>
           </form>}
@@ -389,8 +399,7 @@ export function ProfileSalaryTab({
               <label className="block text-[12.5px] font-medium text-[#444746]">
                 Advance Amount (₹) *
               </label>
-              <input
-                type="number"
+              <NumberInput
                 required
                 min={1}
                 value={advAmount}
@@ -403,8 +412,7 @@ export function ProfileSalaryTab({
               <label className="block text-[12.5px] font-medium text-[#444746]">
                 Monthly Deduction (₹) *
               </label>
-              <input
-                type="number"
+              <NumberInput
                 required
                 min={1}
                 value={advMonthly}

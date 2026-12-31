@@ -1,3 +1,6 @@
+import {PayrollPtField} from './PayrollPtField';
+import {OptionalTdsField} from './OptionalTdsField';
+import {NumberInput} from './NumberInput';
 import {useDepartments} from './DepartmentsContext';
 import {departmentFilterNames} from '../utils/departments';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -1007,8 +1010,7 @@ export function PayrollGeneratorView({
                 <label className="block text-[12px] font-medium text-[#5f6368]">
                   Total Days
                 </label>
-                <input
-                  type="number"
+                <NumberInput
                   min={1}
                   max={31}
                   value={totalDays}
@@ -1571,8 +1573,7 @@ export function PayrollGeneratorView({
 
                           <td className="px-3 py-3.5 align-middle">
                             <div className="flex items-center gap-1.5">
-                              <input
-                                type="number"
+                              <NumberInput
                                 min={1}
                                 max={31}
                                 value={row.totalDaysInMonth}
@@ -1592,8 +1593,7 @@ export function PayrollGeneratorView({
                                 className="h-8 w-12 rounded-lg border border-[#dce2ea] px-1.5 text-center text-[12.5px] tabular-nums outline-none focus:border-[#0b57d0]"
                               />
                               <span className="text-[#9aa0a6]">/</span>
-                              <input
-                                type="number"
+                              <NumberInput
                                 min={0}
                                 max={row.totalDaysInMonth}
                                 value={row.paidDays}
@@ -1611,8 +1611,7 @@ export function PayrollGeneratorView({
                                 className="h-8 w-12 rounded-lg border border-[#dce2ea] px-1.5 text-center text-[12.5px] font-medium text-[#0c6b3a] tabular-nums outline-none focus:border-[#0b57d0]"
                               />
                               <span className="text-[#9aa0a6]">/</span>
-                              <input
-                                type="number"
+                              <NumberInput
                                 min={0}
                                 max={row.totalDaysInMonth}
                                 value={row.lopDays}
@@ -2116,16 +2115,15 @@ export function PayrollGeneratorView({
                 {/* Base Earnings */}
                 <div>
                   <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#5f6368]">
-                    Core Earnings
+                    Gross & Additions
                   </p>
                   <label className="mt-2 block text-[12px] font-medium text-[#5f6368]">Gross Salary (₹, before additions)
-                    <input type="number" min={0} value={grossOf(editDraft)} onChange={e=>{const {grossSalary,...next}=withGross(editDraft,Number(e.target.value)||0,payrollDefaults);setEditDraft(next);}} className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"/>
+                    <NumberInput min={0} value={grossOf(editDraft)} onChange={e=>{const {grossSalary,...next}=withGross(editDraft,Number(e.target.value)||0,payrollDefaults);setEditDraft(next);}} className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"/>
                   </label>
                   <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">Basic (₹)</label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         value={editDraft.basicSalary}
                         onChange={(e) =>
@@ -2136,8 +2134,7 @@ export function PayrollGeneratorView({
                     </div>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">HRA (₹)</label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         value={editDraft.hra}
                         onChange={(e) =>
@@ -2148,10 +2145,9 @@ export function PayrollGeneratorView({
                     </div>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">
-                        DA / Other Allowances (₹)
+                        Other Allowances (₹)
                       </label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         value={editDraft.otherAllowances}
                         onChange={(e) =>
@@ -2201,8 +2197,7 @@ export function PayrollGeneratorView({
                       placeholder="Label (e.g. Diwali Bonus)"
                       className="h-9 flex-1 min-w-[140px] rounded-xl border border-[#dce2ea] bg-white px-3 text-[13px] outline-none focus:border-[#0b57d0]"
                     />
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       value={newAddAmount}
                       onChange={(e) => setNewAddAmount(e.target.value)}
@@ -2235,26 +2230,13 @@ export function PayrollGeneratorView({
                 {/* Deductions */}
                 <div>
                   <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#5f6368]">
-                    Statutory &amp; Deductions
+                    Deductions
                   </p>
                   <div className="mt-2"><PayrollPfControl value={editDraft} onChange={setEditDraft} policy={payrollDefaults} monthlyOnly/></div>
                   <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div>
-                      <label className="text-[12px] font-medium text-[#5f6368]">TDS / Tax (₹)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editDraft.tds}
-                        onChange={(e) =>
-                          setEditDraft({ ...editDraft, tds: Number(e.target.value) || 0 })
-                        }
-                        className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
-                      />
-                    </div>
-                    <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">Employee PF (₹)</label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         disabled={!isPfEnabled(editDraft)}
                         value={isPfEnabled(editDraft)?editDraft.employeePf:0}
@@ -2266,8 +2248,7 @@ export function PayrollGeneratorView({
                     </div>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">Employer PF (₹)</label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         disabled={!isPfEnabled(editDraft)}
                         value={isPfEnabled(editDraft)?editDraft.employerPf:0}
@@ -2277,18 +2258,7 @@ export function PayrollGeneratorView({
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
                     </div>
-                    <div>
-                      <label className="text-[12px] font-medium text-[#5f6368]">PT (₹)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editDraft.pt}
-                        onChange={(e) =>
-                          setEditDraft({ ...editDraft, pt: Number(e.target.value) || 0 })
-                        }
-                        className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
-                      />
-                    </div>
+                    <PayrollPtField value={editDraft} onChange={setEditDraft} policy={payrollDefaults}/>
                   </div>
                 </div>
 
@@ -2298,8 +2268,7 @@ export function PayrollGeneratorView({
                     <label className="text-[12px] font-medium text-[#5f6368]">
                       Salary Advance Deduction (₹)
                     </label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       disabled={editDraft.advanceSkipped}
                       value={editDraft.advanceAmount}
@@ -2324,6 +2293,7 @@ export function PayrollGeneratorView({
 
                 {/* Custom Deductions */}
                 <div className="rounded-2xl border border-[#e5e8ec] bg-[#fafbfd] p-4">
+                  <div className="mb-4"><OptionalTdsField key={editingEmployee.id} value={editDraft.tds} onChange={value=>setEditDraft(prev=>prev?{...prev,tds:value}:prev)}/></div>
                   <p className="text-[12.5px] font-semibold text-[#1f1f1f]">
                     Custom Deductions (Optional)
                   </p>
@@ -2362,8 +2332,7 @@ export function PayrollGeneratorView({
                       placeholder="Label (e.g. Damage Recovery)"
                       className="h-9 flex-1 min-w-[140px] rounded-xl border border-[#dce2ea] bg-white px-3 text-[13px] outline-none focus:border-[#0b57d0]"
                     />
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       value={newDedAmount}
                       onChange={(e) => setNewDedAmount(e.target.value)}

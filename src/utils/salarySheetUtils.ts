@@ -8,7 +8,7 @@ import {
 } from './hrms.ts';
 import { parseCsvMatrix } from './bulkImportUtils.ts';
 import { getCalendarDaysInMonth } from './payslipUtils.ts';
-import {grossOf,isPfEnabled,isManualPf,importedEarnings,importedPf,parsePfChoice,type PayrollPolicy} from './payrollDivision.ts';
+import {grossOf,isPfEnabled,isManualPf,isManualPt,defaultPt,importedEarnings,importedPf,parsePfChoice,type PayrollPolicy} from './payrollDivision.ts';
 
 export type ModerationState = 'pending' | 'approved' | 'flagged';
 
@@ -199,6 +199,7 @@ export interface PayrollDraftRow {
   employerPf: number;
   pfEnabled?: boolean;
   pfManual?: boolean;
+  ptManual?: boolean;
   pt: number;
   customDeductions: PayslipLineItem[];
   configuredAdvance: number;
@@ -237,7 +238,7 @@ export const SALARY_FILE_HEADERS = [
   'Gross Salary',
   'Basic',
   'HRA',
-  'Special Allowance',
+  'Other Allowances',
   'Bonus / Additions',
   'Addition Label',
   'TDS',
@@ -324,6 +325,7 @@ export function buildInitialPayrollRow(
     employerPf: isPfEnabled(emp.salaryConfig)?emp.salaryConfig.employerPf || 0:0,
     pfEnabled:isPfEnabled(emp.salaryConfig),
     pfManual:isManualPf(emp.salaryConfig),
+    ...(emp.salaryConfig.ptManual!==undefined?{ptManual:emp.salaryConfig.ptManual}:{}),
     pt: emp.salaryConfig.pt || 0,
     customDeductions: [],
     configuredAdvance,
@@ -358,21 +360,21 @@ export function buildSalarySheetTemplateCsv(
         getFullName(emp),
         row.totalDaysInMonth,
         row.paidDays,
-        row.lopDays,
-        grossOf(row),
-        row.basicSalary,
-        row.hra,
-        row.otherAllowances,
-        0,
+        row.lopDays || '',
+        grossOf(row) || '',
+        row.basicSalary || '',
+        row.hra || '',
+        row.otherAllowances || '',
+        '',
         'Bonus / Incentive',
-        row.tds,
+        row.tds || '',
         isPfEnabled(row)?'Yes':'No',
-        row.employeePf,
-        row.employerPf,
-        row.pt,
-        row.configuredAdvance,
+        row.employeePf || '',
+        row.employerPf || '',
+        row.pt || (row.ptManual?0:''),
+        row.configuredAdvance || '',
         'No',
-        0,
+        '',
         '',
         formatExcelExactText(row.transactionId),
         'Pending',
@@ -530,11 +532,12 @@ export function parseSalaryFileCsv(
 
     const optionalNum=(key:string,fallback:number)=>get(key)===''?undefined:parseNum(get(key),fallback);
     const gross=optionalNum('gross',grossOf(base));
-    const basic=optionalNum('basic',base.basicSalary), hra=optionalNum('hra',base.hra), other=optionalNum('special',base.otherAllowances);
+    const component=(key:string,old:number)=>optionalNum(key,old)??(idxMap[key]!==undefined&&old===0?0:undefined);
+    const basic=component('basic',base.basicSalary), hra=component('hra',base.hra), other=component('special',base.otherAllowances);
     const earnings=gross===undefined
       ? {basicSalary:basic??base.basicSalary,hra:hra??base.hra,otherAllowances:other??base.otherAllowances}
       : importedEarnings(gross,basic,hra,other,defaults);
-    const earningsChanged=grossOf(earnings)!==grossOf(base)||earnings.basicSalary!==base.basicSalary;
+    const earningsChanged=grossOf(earnings)!==grossOf(base)||earnings.basicSalary!==base.basicSalary||earnings.otherAllowances!==base.otherAllowances;
     const pfChoice=parsePfChoice(get('pfChoice'));
     let empPf=optionalNum('empPf',base.employeePf), emprPf=optionalNum('emprPf',base.employerPf);
     // Template columns contain existing values. Only treat changed amounts as
@@ -558,8 +561,11 @@ export function parseSalaryFileCsv(
     const customDeductions: PayslipLineItem[] =
       otherDedAmt > 0 ? [{ id: `upl-ded-${i}-${Date.now()}`, label: otherDedLabel, amount: otherDedAmt }] : [];
 
-    const tds = idxMap.tds !== undefined && get('tds') !== '' ? parseNum(get('tds'), base.tds) : base.tds;
-    const pt = idxMap.pt !== undefined && get('pt') !== '' ? parseNum(get('pt'), base.pt) : base.pt;
+    const tds = idxMap.tds !== undefined ? parseNum(get('tds'), 0) : base.tds;
+    const explicitPt=optionalNum('pt',base.pt);
+    const ptOverride=explicitPt!==undefined&&explicitPt!==base.pt;
+    const ptManual=ptOverride||isManualPt(base,defaults);
+    const pt=ptOverride?explicitPt:earningsChanged&&!ptManual?defaultPt(grossOf(earnings),defaults):base.pt;
 
     const advanceAmount =
       idxMap.advance !== undefined && get('advance') !== ''
@@ -589,6 +595,7 @@ export function parseSalaryFileCsv(
       pfEnabled,
       pfManual,
       pt,
+      ptManual,
       customDeductions,
       advanceAmount,
       advanceSkipped,

@@ -46,6 +46,7 @@ export interface SalaryConfig {
   /** Explicit per-employee contribution selection; absent in legacy records. */
   pfEnabled?: boolean;
   pfManual?: boolean;
+  ptManual?: boolean;
   tds: number;
   pt: number;
   workingDays: number;
@@ -605,7 +606,8 @@ export interface WorkspaceDefaults {
   defaultPt: number;
   salaryBasicPercent?: number;
   salaryHraPercent?: number;
-  pfCalculation?: 'fixed' | 'basic-capped' | 'basic-uncapped' | 'manual';
+  pfCalculation?: 'fixed' | 'basic-capped' | 'basic-uncapped' | 'basic-da-capped' | 'basic-da-uncapped' | 'manual';
+  ptCalculation?: 'telangana' | 'fixed' | 'manual';
   pfRatePercent?: number;
   pfWageCeiling?: number;
   payrollCutoffDay: number;

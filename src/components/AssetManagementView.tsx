@@ -1,3 +1,4 @@
+import {NumberInput} from './NumberInput';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -1378,8 +1379,7 @@ export function AssetManagementView({
                   </div>
                   <div>
                     <label className="text-[12px] font-medium text-[#444746]">Purchase Price (₹)</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min="0"
                       value={form.purchasePrice}
                       onChange={(e) => setForm((p) => ({ ...p, purchasePrice: e.target.value }))}
@@ -1625,8 +1625,7 @@ export function AssetManagementView({
                   </div>
                   <div>
                     <label className="text-[12px] font-medium text-[#444746]">Repair Cost (₹)</label>
-                    <input
-                      type="number"
+                    <NumberInput
                       min="0"
                       value={repairForm.cost}
                       onChange={(e) => setRepairForm((p) => ({ ...p, cost: e.target.value }))}

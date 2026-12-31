@@ -1,3 +1,4 @@
+import {NumberInput} from './NumberInput';
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -603,8 +604,7 @@ export function ReimbursementsView({
                   <label className="block text-[13px] font-medium text-[#444746]">
                     Amount (₹) *
                   </label>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
