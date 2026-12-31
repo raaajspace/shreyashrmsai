@@ -21,13 +21,3 @@ export function createFcmSender(credentials=pushCredentials(),request:typeof fet
   return code==='UNREGISTERED'?'unregistered':'failed';
  };
 }
-export function privateConnectUrl(raw=process.env.SQUAD_SECURE_CONNECT_URL){
- try{const u=new URL(raw||'');if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||['app.element.io','matrix.org','element.io'].includes(u.hostname))return '';return u.href;}catch{return '';}
-}
-export async function discoverPlaces(category:string,area:string,request:typeof fetch=fetch,key=process.env.SQUAD_PLACES_API_KEY){
- if(!key)throw Error('Discovery is not configured.');
- if(!['restaurants','cafes','weekend attractions','blood banks'].includes(category)||! /^[\p{L}\p{N} .,-]{2,80}$/u.test(area))throw Error('Invalid discovery query.');
- const res=await request('https://places.googleapis.com/v1/places:searchText',{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':key,'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.googleMapsUri'},body:JSON.stringify({textQuery:category+' near '+area+', India',pageSize:8}),signal:AbortSignal.timeout(10000)});
- if(!res.ok)throw Error('Discovery unavailable.');
- const body=await res.json();return (Array.isArray(body.places)?body.places:[]).slice(0,8).map((p:any)=>({id:String(p.id||''),name:String(p.displayName?.text||''),address:String(p.formattedAddress||''),url:typeof p.googleMapsUri==='string'&&p.googleMapsUri.startsWith('https://')?p.googleMapsUri:''})).filter((p:any)=>p.name&&p.url);
-}
