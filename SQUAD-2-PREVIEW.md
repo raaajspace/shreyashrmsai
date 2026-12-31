@@ -42,3 +42,6 @@ App Management is available to the owner and delegated admins with the new `app.
 - Native hardware-accelerated WebView, draw-ready splash dismissal and optional short touch vibration. Lower-cost UI transitions, lazy image decoding and foreground polling with overlapping requests suppressed. Real-device frame pacing has not been benchmarked.
 - Read markers and pin/archive settings are browser/device-local, not synchronized. No online presence, mute delivery or end-to-end encryption is implied; optional secure service remains separate.
 - No database schema or server-side code changes in 2.2. Test standalone APK requires the updated hosted web build; optional Firebase flavor remains configuration-dependent.
+
+## 3.0 native Android
+New Kotlin platform-native employee UI replacing the WebView wrapper; the existing web dashboard and server continue unchanged. Uses authenticated employee endpoints directly, Android Keystore-backed session storage, foreground refresh, native media/document access and hardware-accelerated rendering. See android/README.md for scope, limits and testing. No database migrations or production writes are involved in this change.

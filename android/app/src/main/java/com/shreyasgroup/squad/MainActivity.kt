@@ -1,402 +1,240 @@
 package com.shreyasgroup.squad
 
-import android.Manifest
-import android.app.Activity
-import android.app.KeyguardManager
-import android.hardware.biometrics.BiometricPrompt
-import android.hardware.biometrics.BiometricManager
-import android.app.AlertDialog
+import android.app.*
 import android.content.*
-import android.content.pm.PackageManager
-import android.graphics.Color
-import android.net.*
-import android.net.http.SslError
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.net.Uri
 import android.os.*
-import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.text.InputType
 import android.view.*
-import android.webkit.*
 import android.widget.*
-import org.json.JSONArray
-import org.json.JSONObject
-import java.util.Locale
+import android.util.Base64
+import android.util.LruCache
+import org.json.*
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.time.LocalDate
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
-class MainActivity : Activity() {
-    private val portal = "https://hrms.shreyasops.com/employee"
-    private val host = "hrms.shreyasops.com"
-    private val red = Color.rgb(233, 199, 0)
-    private lateinit var web: WebView
-    private lateinit var root: FrameLayout
-    private lateinit var loading: ProgressBar
-    private lateinit var overlay: LinearLayout
-    private lateinit var title: TextView
-    private lateinit var body: TextView
-    private lateinit var retry: Button
-    private lateinit var connectivity: ConnectivityManager
-    private var pendingWebCamera: PermissionRequest? = null
-    private var picker: ValueCallback<Array<Uri>>? = null
-    private var pendingChooser: WebChromeClient.FileChooserParams? = null
-    private var captureUri: Uri? = null
-    private var error = false
-    private var appLocked = false
-    private var authenticating = false
-    private var backgroundAt = 0L
-    private var authenticationCancellation: CancellationSignal? = null
-        private var lastUrl = portal
-    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onLost(network: Network) { runOnUiThread { if (!isOnline()) showError("You're offline", "Check your internet connection, then try again.") } }
-        override fun onAvailable(network: Network) { runOnUiThread { if (error) retry.isEnabled = true } }
+/** Native Android UI. All application data comes from authenticated employee APIs. */
+class MainActivity : Activity(){
+    private val bg=Color.rgb(16,16,16);private val surface=Color.rgb(33,33,35);private val text=Color.rgb(250,249,245);private val muted=Color.rgb(166,166,171);private val accent=Color.rgb(255,210,31)
+    private lateinit var api:NativeApi
+    private lateinit var root:LinearLayout;private lateinit var body:FrameLayout
+    private var workspace=JSONObject();private var squad=JSONObject();private var employeeId="";private var tab="Home";private var contact=""
+    private var active=false;private var locked=false;private var pausedAt=0L;private var running=false;private var busy=false;@Volatile private var generation=0;private var formOpen=false;private var foreground=false
+    private var cancellation:CancellationSignal?=null
+    private val main=Handler(Looper.getMainLooper());private val io=Executors.newSingleThreadExecutor();private val images=Executors.newFixedThreadPool(2)
+    private val bitmaps=object:LruCache<String,Bitmap>(24*1024*1024){override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount}
+    private var appDialog:Dialog?=null;private var picked:((Uri)->Unit)?=null;private var saveBytes:ByteArray?=null
+    private val seen=mutableSetOf<String>();private val shown=mutableSetOf<String>();private var latestPushToken=""
+    private var directoryLimit=32;private var feedLimit=20;private var directoryQuery="";private var directoryGrid=true;private var department="";private var company="";private var designation="";private var sortBy="Name A–Z"
+    private var chatQuery="";private var archived=false;private val pinned=mutableSetOf<String>();private val hiddenChats=mutableSetOf<String>();private val chatSeen=mutableMapOf<String,String>()
+    private val poll=object:Runnable{override fun run(){if(active&&foreground&&!locked&&!busy&&!formOpen&&appDialog?.isShowing!=true&&currentFocus !is EditText)refresh(false);main.postDelayed(this,12000)}}
+    private val employee get()=workspace.obj("employee")
+    private val settings get()=squad.obj("settings")
+    private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
+    private fun rounded(color:Int,r:Int=20,stroke:Int=0):GradientDrawable=GradientDrawable().apply{setColor(color);cornerRadius=dp(r).toFloat();if(stroke!=0)setStroke(dp(1),stroke)}
+    private fun gradient(a:Int,b:Int,r:Int=24)=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(a,b)).apply{cornerRadius=dp(r).toFloat()}
+    private fun col(pad:Int=0)=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(pad),dp(pad),dp(pad),dp(pad))}
+    private fun row()=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+    private fun label(t:String,size:Float=15f,color:Int=text,bold:Boolean=false)=TextView(this).apply{this.text=t;textSize=size;setTextColor(color);if(bold)typeface=Typeface.create("sans-serif-medium",Typeface.BOLD);includeFontPadding=false;setLineSpacing(dp(3).toFloat(),1f)}
+    private fun LinearLayout.space(h:Int=12){addView(View(this@MainActivity),LinearLayout.LayoutParams(1,dp(h)))}
+    private fun LinearLayout.addText(t:String,size:Float=15f,color:Int=text,bold:Boolean=false){addView(label(t,size,color,bold),LinearLayout.LayoutParams(-1,-2))}
+    private fun LinearLayout.full(v:View,h:Int=-2){addView(v,LinearLayout.LayoutParams(-1,if(h<0)h else dp(h)))}
+    private fun LinearLayout.weight(v:View){addView(v,LinearLayout.LayoutParams(0,-2,1f))}
+    private fun action(t:String,primary:Boolean=false,click:()->Unit):TextView=label(t,14f,if(primary)bg else text,true).apply{gravity=Gravity.CENTER;minHeight=dp(46);setPadding(dp(12),dp(10),dp(12),dp(10));background=rounded(if(primary)accent else Color.rgb(50,50,53),16);isClickable=true;isFocusable=true;setOnClickListener{performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);click()}}
+    private fun card():LinearLayout=col(16).apply{background=rounded(surface,24)}
+    private fun section(parent:LinearLayout,t:String){parent.space(20);parent.addText(t,25f,text,true);parent.space(12)}
+    private fun field(hint:String,value:String="",type:Int=InputType.TYPE_CLASS_TEXT):EditText=EditText(this).apply{this.hint=hint;setText(value);setTextColor(this@MainActivity.text);setHintTextColor(muted);inputType=type;textSize=16f;background=rounded(Color.rgb(45,45,47),14);setPadding(dp(14),dp(13),dp(14),dp(13));minHeight=dp(52);maxLines=if(type and InputType.TYPE_TEXT_FLAG_MULTI_LINE!=0)5 else 1}
+    private fun toast(t:String){Toast.makeText(this,t,Toast.LENGTH_LONG).show()}
+    private fun str(v:EditText)=v.text.toString().trim()
+    private fun name(p:JSONObject)=(p.s("firstName")+" "+p.s("lastName")).trim().ifBlank{p.s("name")}
+    private fun person(id:String)=squad.items("people").firstOrNull{it.s("id")==id}?:json("name" to if(id=="official")"Shreyas Squad" else "Squad member")
+    private fun currentName()=name(employee)
+    private fun money(n:Double)="₹"+java.text.NumberFormat.getNumberInstance(java.util.Locale("en","IN")).apply{maximumFractionDigits=2}.format(n)
+    private fun accountButton(t:String,click:()->Unit)=action(t,false,click)
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState);window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);window.statusBarColor=bg;window.navigationBarColor=bg;window.decorView.systemUiVisibility=0;cacheDir.listFiles()?.filter{it.name.startsWith("native-video-")||it.name.startsWith("native-pdf-")}?.forEach{it.delete()};api=NativeApi(this);splash("Connecting to your squad…");main.postDelayed(poll,12000)
     }
-    private fun trusted(uri: Uri): Boolean = uri.scheme.equals("https", true) &&
-        uri.host.equals(host, true) && (uri.port == -1 || uri.port == 443) && uri.userInfo == null
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun isOnline(): Boolean {
-        val caps = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-        return caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    private fun shell():LinearLayout=col().apply{setBackgroundColor(bg);if(Build.VERSION.SDK_INT>=35)setOnApplyWindowInsetsListener{view,insets->val e=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime());view.setPadding(e.left,e.top,e.right,e.bottom);insets}}
+    private fun splash(msg:String){val c=shell();c.gravity=Gravity.CENTER;val logo=ImageView(this).apply{setImageResource(R.drawable.squad_wordmark);scaleType=ImageView.ScaleType.FIT_CENTER};c.addView(logo,LinearLayout.LayoutParams(dp(220),dp(110)));c.space(20);c.addView(label(msg,16f,muted));setContentView(c)}
+    override fun onResume(){super.onResume();foreground=true;if(!running){running=true;if(api.hasSession()&&getSystemService(KeyguardManager::class.java).isDeviceSecure)lock()else restore()}else if(active&&pausedAt>0&&SystemClock.elapsedRealtime()-pausedAt>60000&&getSystemService(KeyguardManager::class.java).isDeviceSecure)lock()else if(active&&!locked&&!busy&&!formOpen&&appDialog?.isShowing!=true&&currentFocus !is EditText)refresh(false)}
+    override fun onStop(){super.onStop();foreground=false;pausedAt=SystemClock.elapsedRealtime()}
+    override fun onDestroy(){main.removeCallbacks(poll);cancellation?.cancel();io.shutdownNow();images.shutdownNow();bitmaps.evictAll();super.onDestroy()}
+    private fun lock(){if(locked)return;locked=true;appDialog?.dismiss();splash("Unlock Shreyas Squad");val c=findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as LinearLayout;c.space(20);c.addView(action("Unlock",true){authenticate()});authenticate()}
+    private fun authenticate(){if(!locked)return;val keyguard=getSystemService(KeyguardManager::class.java);if(!keyguard.isDeviceSecure){unlock();return};try{
+        val b=BiometricPrompt.Builder(this).setTitle("Unlock Shreyas Squad").setSubtitle("Confirm your device screen lock")
+        if(Build.VERSION.SDK_INT>=30)b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL) else b.setDeviceCredentialAllowed(true)
+        cancellation?.cancel();cancellation=CancellationSignal();b.build().authenticate(cancellation!!,mainExecutor,object:BiometricPrompt.AuthenticationCallback(){override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){unlock()}})
+    }catch(_:Exception){keyguard.createConfirmDeviceCredentialIntent("Unlock Shreyas Squad","Confirm your screen lock")?.let{startActivityForResult(it,92)}}}
+    private fun unlock(){locked=false;cancellation=null;if(active){render();refresh(false)}else restore()}
+    private fun restore(){if(!api.hasSession()){login();return};runTask("Restoring session…",{api.session();api.workspace()},{w->workspace=w;employeeId=employee.s("id");active=true;loadLocal();render();refresh(false)},false)}
+    private fun clearLocal(){generation++;active=false;employeeId="";workspace=JSONObject();squad=JSONObject();contact="";tab="Home";latestPushToken="";bitmaps.evictAll();seen.clear();shown.clear();pinned.clear();hiddenChats.clear();chatSeen.clear();saveBytes=null;picked=null}
+    private fun sessionExpired(){api.clear();clearLocal();appDialog?.dismiss();login();toast("Session expired. Please sign in again.")}
+    private fun <T> runTask(message:String,work:()->T,done:(T)->Unit,notify:Boolean=true){
+        if(busy){if(notify)toast("Please wait for the current sync.");return};busy=true;val version=generation
+        if(notify)toast(message)
+        io.execute{try{val result=work();main.post{if(isFinishing||isDestroyed||version!=generation)return@post;busy=false;done(result)}}catch(e:Exception){main.post{if(isFinishing||isDestroyed||version!=generation)return@post;busy=false;if(e is ApiError&&e.status==401){if(active||api.hasSession())sessionExpired()else{login();toast(e.message?:"Sign in failed.")}}else{toast(e.message?.take(220)?:"Unable to connect.");if(!active&&!locked)login()}}}}
     }
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
-        window.statusBarColor = Color.rgb(16,16,16)
-        window.navigationBarColor = Color.rgb(16,16,16)
-        window.decorView.systemUiVisibility = 0
-        root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(16,16,16)) }
-        if (Build.VERSION.SDK_INT >= 35) {
-            root.setOnApplyWindowInsetsListener { view, insets ->
-                val edges = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
-                insets
-            }
-        }
-        web = WebView(this).apply {
-            setBackgroundColor(Color.rgb(16,16,16))
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isVerticalScrollBarEnabled = false
-        }
-        root.addView(web, FrameLayout.LayoutParams(-1, -1))
-        loading = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progressTintList = android.content.res.ColorStateList.valueOf(red)
-        }
-        root.addView(loading, FrameLayout.LayoutParams(-1, dp(3), Gravity.TOP))
-        overlay = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(30), dp(20), dp(30), dp(20))
-            setBackgroundColor(Color.rgb(16,16,16))
-            isClickable = true
-        }
-        val logo = ImageView(this).apply { setImageResource(R.drawable.squad_wordmark); scaleType = ImageView.ScaleType.FIT_CENTER }
-        overlay.addView(logo, LinearLayout.LayoutParams(dp(250), dp(130)).apply { bottomMargin = dp(20) })
-        title = TextView(this).apply { text = "Shreyas Squad"; textSize = 29f; setTextColor(Color.WHITE); typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER }
-        body = TextView(this).apply { text = "Connecting to your employee portal…"; textSize = 15f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER }
-        retry = Button(this).apply { text = "Try again"; visibility = View.GONE; setOnClickListener { if (appLocked) { authenticateDevice(); return@setOnClickListener }; if (isOnline()) { this@MainActivity.error = false; showSplash(); web.loadUrl(lastUrl) } else showError("You're offline", "Check your internet connection, then try again.") } }
-        overlay.addView(title)
-        overlay.addView(body, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10); bottomMargin = dp(18) })
-        overlay.addView(retry)
-        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
-        connectivity = getSystemService(ConnectivityManager::class.java)
-        appLocked = getSystemService(KeyguardManager::class.java).isDeviceSecure
-        if (appLocked) showLock()
-        runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
-        configureWeb()
-        if (savedInstanceState != null) web.restoreState(savedInstanceState)
-        if (web.url == null) {
-            if (isOnline()) web.loadUrl(portal) else showError("You're offline", "Check your internet connection, then try again.")
-        }
+    private fun login(){if(locked)return;active=false;val c=shell();val scroll=ScrollView(this).apply{isFillViewport=true};val form=col(26);form.gravity=Gravity.CENTER_VERTICAL
+        val logo=ImageView(this).apply{setImageResource(R.drawable.squad_wordmark);scaleType=ImageView.ScaleType.FIT_CENTER};form.full(logo,115);form.space(32);form.addText("Hola,\nSquad!",46f,text,true);form.space(12);form.addText("Sign in with your employee account.",16f,muted);form.space(28)
+        val u=field("Username");val p=field("Passcode","",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD);form.full(u);form.space();form.full(p);form.space(20)
+        form.full(action("Sign in",true){val user=str(u);val pass=p.text.toString();if(user.isBlank()||pass.isBlank()){toast("Enter username and passcode.");return@action};p.text.clear();runTask("Signing in…",{api.login(user,pass);api.workspace()},{w->workspace=w;employeeId=employee.s("id");active=true;tab="Home";loadLocal();render();refresh(false)})});form.space();form.addText("Need access? Contact HR.",13f,muted);scroll.addView(form);c.full(scroll,-1);setContentView(c)
     }
-    private fun showLock() {
-        appLocked = true
-        web.visibility = View.INVISIBLE
-        overlay.visibility = View.VISIBLE
-        title.text = "Unlock Shreyas Squad"
-        body.text = "Confirm your device fingerprint, face or screen lock."
-        retry.text = "Unlock"
-        retry.visibility = View.VISIBLE
+    private fun loadLocal(){val p=getSharedPreferences("native_squad_ui",MODE_PRIVATE);seen.clear();seen.addAll(p.getStringSet("seen:$employeeId",emptySet())?:emptySet());pinned.clear();pinned.addAll(p.getStringSet("pins:$employeeId",emptySet())?:emptySet());hiddenChats.clear();hiddenChats.addAll(p.getStringSet("archive:$employeeId",emptySet())?:emptySet())}
+    private fun persist(){getSharedPreferences("native_squad_ui",MODE_PRIVATE).edit().putStringSet("seen:$employeeId",seen.toList().takeLast(1000).toSet()).putStringSet("pins:$employeeId",pinned.toSet()).putStringSet("archive:$employeeId",hiddenChats.toSet()).apply()}
+    private fun refresh(manual:Boolean){
+        if(!active||locked||busy)return
+        runTask("Refreshing…",{val w=api.workspace();val s=try{api.squad()}catch(e:ApiError){if(e.status==401)throw e;null};Pair(w,s)},{(w,s)->val changed=w.optString("updatedAt")!=workspace.optString("updatedAt")||(s!=null&&s.toString()!=squad.toString());workspace=w;if(s!=null)squad=s;if(tab=="Notifications"){seen.addAll(squad.items("announcements").map{it.s("id")});persist()};if((changed||manual)&&!formOpen&&appDialog?.isShowing!=true&&!locked&&foreground&&currentFocus !is EditText)render(true);if(s==null&&manual)toast("Squad social features unavailable; HR services remain available.");maybePopup();registerPush()},manual)
     }
-    private fun unlock() {
-        appLocked = false
-        authenticating = false
-        authenticationCancellation = null
-        web.visibility = View.VISIBLE
-        retry.text = "Try again"
-        overlay.visibility = View.GONE
-        if (!isOnline()) showError("You're offline", "Check your internet connection, then try again.")
-        else if (web.url == null) { showSplash(); web.loadUrl(portal) }
-        refreshPush()
+    private fun portalAction(a:JSONObject){runTask("Saving…",{api.workspaceAction(a)},{w->workspace=w;render();toast("Saved to HRMS.")})}
+    private fun squadAction(a:JSONObject,done:()->Unit={}){runTask("Saving…",{api.squadAction(a)},{s->squad=s;render(true);done()})}
+    private fun registerPush(){if(!settings.optBoolean("pushConfigured")||!active||locked)return;runCatching{Class.forName("com.shreyasgroup.squad.FirebasePush").getMethod("initialize",MainActivity::class.java).invoke(null,this)}}
+    fun registerPushToken(token:String){if(!active||locked||busy||token==latestPushToken)return;runTask("",{api.squadAction(json("action" to "push-register","token" to token))},{latestPushToken=token},false)}
+    private fun go(t:String){tab=t;contact="";directoryQuery="";chatQuery="";directoryLimit=32;feedLimit=20;render();if(t=="Notifications"){seen.addAll(squad.items("announcements").map{it.s("id")});persist();render()}}
+    private fun render(preserve:Boolean=false){
+        if(!active||locked)return
+        val oldScroll=(if(::body.isInitialized)body.getChildAt(0) as? ScrollView else null)?.scrollY?:0
+        root=shell();val header=row().apply{setPadding(dp(18),dp(6),dp(18),dp(6))}
+        val logo=ImageView(this).apply{setImageResource(R.drawable.squad_wordmark);scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Home";setOnClickListener{go("Home")}};header.addView(logo,LinearLayout.LayoutParams(dp(82),dp(48)));header.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+        val unread=squad.items("announcements").count{!seen.contains(it.s("id"))};header.addView(iconButton("bell",unread,"Notifications"+if(unread>0)", $unread unread" else ""){go("Notifications")},LinearLayout.LayoutParams(dp(58),dp(46)));header.addView(View(this),LinearLayout.LayoutParams(dp(9),1));header.addView(iconButton("menu",0,"Open menu"){menu()},LinearLayout.LayoutParams(dp(49),dp(46)));root.full(header)
+        body=FrameLayout(this);root.addView(body,LinearLayout.LayoutParams(-1,0,1f))
+        val scroll=ScrollView(this).apply{isFillViewport=true;clipToPadding=false;isVerticalScrollBarEnabled=false;overScrollMode=View.OVER_SCROLL_NEVER};val page=col(16);scroll.addView(page,ViewGroup.LayoutParams(-1,-2));body.addView(scroll,FrameLayout.LayoutParams(-1,-1))
+        when(tab){"Home"->home(page);"Directory"->directory(page);"Connect"->connect(page);"Feed"->feed(page);"Life"->life(page);"Notifications"->notifications(page);"Profile"->profile(page);"Documents & assets"->documents(page);"Payslips"->payslips(page);"Insurance"->insurance(page);"Bank details"->bank(page);"Leave"->leave(page);"Reimbursements"->claims(page);"Team requests"->requests(page)}
+        val dock=row().apply{setPadding(dp(6),dp(6),dp(6),dp(6));background=rounded(surface,34)};listOf("Home","Directory","Connect","Feed","Life").forEachIndexed{i,t->val a=label(listOf("⌂","◉","▣","▤","◇")[i]+"\n"+t,12f,if(t==tab)bg else muted,true).apply{gravity=Gravity.CENTER;minHeight=dp(58);background=rounded(if(t==tab)accent else surface,26);isClickable=true;isFocusable=true;contentDescription=t;setOnClickListener{performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);go(t)}};dock.addView(a,LinearLayout.LayoutParams(0,dp(58),1f))}
+        val margin=LinearLayout.LayoutParams(-1,-2).apply{setMargins(dp(12),dp(7),dp(12),dp(9))};root.addView(dock,margin);setContentView(root);if(preserve)scroll.post{scroll.scrollTo(0,oldScroll)}else page.animate().alpha(1f).setDuration(140).start()
     }
-    private fun authenticateDevice() {
-        if (!appLocked || authenticating || isFinishing) return
-        val keyguard = getSystemService(KeyguardManager::class.java)
-        if (!keyguard.isDeviceSecure) { unlock(); return }
-        authenticating = true
-        try {
-            val builder = BiometricPrompt.Builder(this).setTitle("Unlock Shreyas Squad").setSubtitle("Protect your HRMS records")
-            if (Build.VERSION.SDK_INT >= 30) builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-            else builder.setDeviceCredentialAllowed(true)
-            val cancel = CancellationSignal()
-            authenticationCancellation = cancel
-            builder.build().authenticate(cancel, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlock() }
-                override fun onAuthenticationError(code: Int, message: CharSequence) { authenticating = false; authenticationCancellation = null; if (appLocked) showLock() }
-            })
-        } catch (_: Exception) {
-            authenticating = false
-            @Suppress("DEPRECATION") val intent = keyguard.createConfirmDeviceCredentialIntent("Unlock Shreyas Squad", "Confirm your screen lock")
-            if (intent != null) { authenticating = true; startActivityForResult(intent, 91) } else showLock()
-        }
-    }
-    private fun refreshPush() {
-        // Optional Firebase flavor; no token or Google SDK in the standalone build.
-        if (appLocked || !trusted(Uri.parse(web.url ?: ""))) return
-        runCatching { Class.forName("com.shreyasgroup.squad.FirebasePush").getMethod("initialize", Activity::class.java, WebView::class.java).invoke(null, this, web) }
-    }
-    override fun onResume() {
-        super.onResume()
-        if (::web.isInitialized) {
-            if (backgroundAt > 0 && SystemClock.elapsedRealtime()-backgroundAt > 60000 && getSystemService(KeyguardManager::class.java).isDeviceSecure) showLock()
-            backgroundAt = 0
-            if (appLocked) authenticateDevice() else refreshPush()
-        }
-    }
-    override fun onStop() { super.onStop(); backgroundAt = SystemClock.elapsedRealtime() }
-    private fun showSplash() {
-        overlay.visibility = View.VISIBLE
-        title.text = "Shreyas Squad"
-        body.text = "Connecting to your employee portal…"
-        retry.visibility = View.GONE
-    }
-    private fun showError(heading: String, message: String) {
-        if (isFinishing || isDestroyed || appLocked) return
-        error = true
-        overlay.visibility = View.VISIBLE
-        title.text = heading
-        body.text = message
-        retry.visibility = View.VISIBLE
-        retry.isEnabled = true
-        loading.visibility = View.GONE
-    }
-    private fun configureWeb() {
-        WebView.setWebContentsDebuggingEnabled(false)
-        CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, false) }
-        web.settings.apply {
-            javaScriptEnabled = true
-            userAgentString = userAgentString + " ShreyasSquad/2.2-test"
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
-            safeBrowsingEnabled = true
-            mediaPlaybackRequiresUserGesture = true
-            cacheMode = WebSettings.LOAD_DEFAULT
-        }
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame) return false
-                val uri = request.url
-                if (trusted(uri)) return false
-                if (request.hasGesture() && uri.scheme?.lowercase(Locale.ROOT) in listOf("https","mailto","tel")) {
-                    val action = if (uri.scheme == "tel") Intent.ACTION_DIAL else Intent.ACTION_VIEW
-                    runCatching { startActivity(Intent(action, uri)) }.onFailure { toast("No app available for this link") }
-                } else toast("External navigation blocked")
-                return true
-            }
-            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                if (!trusted(Uri.parse(url))) { view.stopLoading(); showError("Link blocked", "Only the secure Shreyas employee portal can open inside the app."); return }
-                lastUrl = url
-                error = false
-                loading.visibility = View.VISIBLE
-            }
-            override fun onPageCommitVisible(view: WebView, url: String) {
-                if (!error && !appLocked && trusted(Uri.parse(url))) overlay.visibility = View.GONE
-            }
-            override fun onPageFinished(view: WebView, url: String) {
-                CookieManager.getInstance().flush()
-                if (trusted(Uri.parse(url))) view.evaluateJavascript("(function(){if(window.__squadBlobDelay)return;window.__squadBlobDelay=true;var revoke=URL.revokeObjectURL.bind(URL);URL.revokeObjectURL=function(u){setTimeout(function(){revoke(u)},60000)}})()", null)
-                if (!error && trusted(Uri.parse(url)) && !appLocked) { overlay.visibility = View.GONE; loading.visibility = View.GONE }; if (trusted(Uri.parse(url)) && !appLocked) refreshPush()
-            }
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
-                if (request.isForMainFrame) showError("Unable to connect", if (!isOnline()) "Check your internet connection, then try again." else "The employee portal could not load. Please try again.")
-            }
-            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-                if (request.isForMainFrame && response.statusCode >= 500) showError("Portal unavailable", "Please try again in a moment.")
-            }
-            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, failure: SslError) {
-                handler.cancel()
-                showError("Secure connection failed", "The portal certificate could not be verified. Please try again later.")
-            }
-        }
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView, progress: Int) {
-                loading.progress = progress
-                if (progress == 100) loading.visibility = View.GONE
-            }
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    if (!trusted(request.origin) || !request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) { request.deny(); return@runOnUiThread }
-                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                        request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
-                    } else {
-                        pendingWebCamera?.deny()
-                        pendingWebCamera = request
-                        requestPermissions(arrayOf(Manifest.permission.CAMERA), 11)
-                    }
-                }
-            }
-            override fun onPermissionRequestCanceled(request: PermissionRequest) { if (pendingWebCamera == request) pendingWebCamera = null }
-            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-                picker?.onReceiveValue(null)
-                picker = callback
-                if (!trusted(Uri.parse(view.url ?: ""))) { finishPicker(null); return true }
-                val image = params.acceptTypes.any { it.startsWith("image/") || it == ".jpg" || it == ".png" }
-                if (image && params.isCaptureEnabled && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                    pendingChooser = params
-                    requestPermissions(arrayOf(Manifest.permission.CAMERA), 12)
-                } else if (image && params.isCaptureEnabled) launchCamera(params)
-                else launchPicker(params)
-                return true
-            }
-        }
-        web.setDownloadListener { url, ua, disposition, mime, _ ->
-            val uri = Uri.parse(url)
-            if (trusted(uri)) download(uri, ua, disposition, mime)
-            else if (url.startsWith("blob:https://$host/") && trusted(Uri.parse(web.url ?: ""))) saveBlob(url, disposition, mime)
-            else toast("Download blocked: untrusted source")
-        }
-    }
-    private fun launchPicker(params: WebChromeClient.FileChooserParams) {
-        val accept = params.acceptTypes.filter { it.isNotBlank() }
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = if (accept.size == 1 && accept[0].contains("/")) accept[0] else "*/*"
-            if (accept.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, accept.filter { it.contains("/") }.toTypedArray())
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
-        }
-        runCatching { startActivityForResult(intent, 21) }.onFailure { finishPicker(null); toast("No file picker available") }
-    }
-    private fun launchCamera(params: WebChromeClient.FileChooserParams) {
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "Shreyas-upload-${System.currentTimeMillis()}.jpg")
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Shreyas Squad")
-        }
-        captureUri = runCatching { contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) }.getOrNull()
-        val uri = captureUri
-        if (uri == null) { launchPicker(params); return }
-        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-            putExtra(MediaStore.EXTRA_OUTPUT, uri)
-            clipData = ClipData.newRawUri("Camera", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        }
-        runCatching { startActivityForResult(intent, 22) }.onFailure { contentResolver.delete(uri, null, null); captureUri = null; launchPicker(params) }
-    }
-    private fun finishPicker(uris: Array<Uri>?) { picker?.onReceiveValue(uris); picker = null }
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        when (requestCode) {
-            91 -> { authenticating = false; if (resultCode == RESULT_OK) unlock() else showLock() }
-            21 -> finishPicker(if (resultCode == RESULT_OK) WebChromeClient.FileChooserParams.parseResult(resultCode, data)?.filter { it.scheme == "content" }?.toTypedArray() else null)
-            22 -> {
-                val uri = captureUri
-                captureUri = null
-                if (resultCode == RESULT_OK && uri != null) finishPicker(arrayOf(uri))
-                else { if (uri != null) runCatching { contentResolver.delete(uri, null, null) }; finishPicker(null) }
-            }
-        }
-    }
-    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
-        super.onRequestPermissionsResult(code, permissions, results)
-        if (code == 93) { if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) refreshPush(); return }
-        val granted = results.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        when (code) {
-            11 -> { pendingWebCamera?.let { if (granted && trusted(it.origin) && trusted(Uri.parse(web.url ?: ""))) it.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else it.deny() }; pendingWebCamera = null }
-            12 -> { pendingChooser?.let { if (granted) launchCamera(it) else launchPicker(it) }; pendingChooser = null }
-        }
-    }
-    private fun filename(url: String, disposition: String?, mime: String?): String {
-        val name = URLUtil.guessFileName(url, disposition, mime)
-        return name.replace(Regex("[^a-zA-Z0-9._ ()-]"), "_").take(120).trim('.').ifBlank { "Shreyas-document" }
-    }
-    private fun download(uri: Uri, ua: String?, disposition: String?, mime: String?) {
-        val name = filename(uri.toString(), disposition, mime)
-        // App-private credential handling; no credentials are sent to other download origins.
 
-        Thread {
-            try {
-                var current = uri
-                var connection: java.net.HttpURLConnection? = null
-                for (attempt in 0..5) {
-                    check(trusted(current))
-                    val c = java.net.URL(current.toString()).openConnection() as java.net.HttpURLConnection
-                    c.instanceFollowRedirects = false
-                    c.connectTimeout = 15000; c.readTimeout = 30000
-                    if (!ua.isNullOrBlank()) c.setRequestProperty("User-Agent", ua)
-                    val cookie = CookieManager.getInstance().getCookie(current.toString())
-                    if (!cookie.isNullOrBlank()) c.setRequestProperty("Cookie", cookie)
-                    val status = c.responseCode
-                    if (status in 300..399) {
-                        val location = c.getHeaderField("Location") ?: error("Redirect missing")
-                        current = Uri.parse(java.net.URL(java.net.URL(current.toString()), location).toString())
-                        c.disconnect()
-                        continue
-                    }
-                    if (status !in 200..299) { c.disconnect(); error("Download failed") }
-                    connection = c
-                    break
-                }
-                val c = connection ?: error("Too many redirects")
-                try { c.inputStream.use { input -> storeDownload(name, mime ?: c.contentType ?: "application/octet-stream") { out -> input.copyTo(out) } } }
-                finally { c.disconnect() }
-                runOnUiThread { toast("Saved to Downloads: $name") }
-            } catch (_: Exception) { runOnUiThread { toast("Download failed. Sign in again or retry.") } }
-        }.start()
-    }
-    private fun storeDownload(name: String, mime: String, writer: (java.io.OutputStream) -> Unit) {
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, mime.substringBefore(';'))
-            put(MediaStore.Downloads.RELATIVE_PATH, "Download/Shreyas Squad")
-            put(MediaStore.Downloads.IS_PENDING, 1)
+    private fun iconButton(kind:String,count:Int,description:String,click:()->Unit):View=object:View(this){
+        private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas:Canvas){super.onDraw(canvas);val cx=width/2f;val cy=height/2f;val scale=dp(1).toFloat();canvas.save();canvas.translate(cx,cy);canvas.scale(scale,scale);paint.color=text;paint.strokeWidth=1.9f;paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.style=Paint.Style.STROKE
+            if(kind=="menu"){for(y in listOf(-7f,0f,7f))canvas.drawLine(-10f,y,10f,y,paint)}
+            else{val path=Path().apply{moveTo(-10f,6f);lineTo(-7f,2f);lineTo(-7f,-4f);quadTo(-7f,-11f,0f,-11f);quadTo(7f,-11f,7f,-4f);lineTo(7f,2f);lineTo(10f,6f);close()};canvas.drawPath(path,paint);canvas.drawArc(-3f,6f,3f,12f,0f,180f,false,paint)}
+            if(count>0){paint.style=Paint.Style.FILL;paint.color=accent;canvas.drawCircle(14f,-12f,9f,paint);paint.color=bg;paint.textSize=9f;paint.typeface=Typeface.DEFAULT_BOLD;paint.textAlign=Paint.Align.CENTER;canvas.drawText(if(count>99)"99+" else count.toString(),14f,-9f,paint)};canvas.restore()
         }
-        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Could not create file")
-        try {
-            contentResolver.openOutputStream(uri)?.use(writer) ?: error("Could not open file")
-            contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
-        } catch (e: Exception) { contentResolver.delete(uri, null, null); throw e }
+    }.apply{background=rounded(surface,25);contentDescription=description;isClickable=true;isFocusable=true;setOnClickListener{performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);click()}}
+    private fun menu(){val choices=arrayOf("Profile","Documents & assets","Payslips","Insurance","Bank details","Leave","Reimbursements","Team requests","Notifications","Refresh","Sign out");showChoices("Menu",choices){when(it){"Refresh"->refresh(true);"Sign out"->confirm("Sign out of Shreyas Squad?"){runTask("Signing out…",{runCatching{api.logout()}.isSuccess},{revoked->clearLocal();login();if(!revoked)toast("Signed out on this device. Server could not be reached.")})};else->go(it)}}}
+    private fun showChoices(title:String,choices:Array<String>,selected:(String)->Unit){formOpen=true;appDialog=AlertDialog.Builder(this).setTitle(title).setItems(choices){_,n->selected(choices[n])}.setNegativeButton("Close",null).create().apply{setOnDismissListener{formOpen=false};show()}}
+    private fun confirm(message:String,yes:()->Unit){formOpen=true;appDialog=AlertDialog.Builder(this).setMessage(message).setNegativeButton("Cancel",null).setPositiveButton("Confirm"){_,_->yes()}.create().apply{setOnDismissListener{formOpen=false};show()}}
+    private fun form(title:String,fields:List<Pair<String,EditText>>,save:(List<String>)->Unit){val c=col(18);fields.forEach{(name,f)->c.addText(name,13f,muted);c.space(5);c.full(f);c.space(12)};val s=ScrollView(this).apply{addView(c)};formOpen=true;appDialog=AlertDialog.Builder(this).setTitle(title).setView(s).setNegativeButton("Cancel",null).setPositiveButton("Submit",null).create().apply{setOnDismissListener{formOpen=false};show();getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{val values=fields.map{str(it.second)};dismiss();save(values)}}}
+    private fun bitmap(data:String,target:Int=900):Bitmap?{if(!data.startsWith("data:image/")||!data.contains(";base64,"))return null;val b=Base64.decode(data.substringAfter(','),Base64.DEFAULT);if(b.size>15_000_000)return null;return decode(b,target)}
+    private fun decode(b:ByteArray,target:Int):Bitmap?{val options=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeByteArray(b,0,b.size,options);if(options.outWidth<=0||options.outHeight<=0)return null;var sample=1;while(options.outWidth/sample>target*2||options.outHeight/sample>target*2)sample*=2;return BitmapFactory.decodeByteArray(b,0,b.size,BitmapFactory.Options().apply{inSampleSize=sample})}
+    private fun photo(data:String,initial:String,media:String="",height:Int=110):FrameLayout{
+        val frame=FrameLayout(this).apply{background=gradient(Color.rgb(87,67,72),surface);clipToOutline=true}
+        val fallback=label(initial.take(2).uppercase(),38f,accent,true).apply{gravity=Gravity.CENTER};frame.addView(fallback,FrameLayout.LayoutParams(-1,-1))
+        val iv=ImageView(this).apply{scaleType=ImageView.ScaleType.CENTER_CROP;visibility=View.INVISIBLE};frame.addView(iv,FrameLayout.LayoutParams(-1,-1))
+        if(data.startsWith("data:image/")||media.isNotBlank()){val key=if(media.isNotBlank())"m:$media:$height" else "p:${data.length}:${data.hashCode()}:$height";val cached=bitmaps.get(key);if(cached!=null){iv.setImageBitmap(cached);iv.visibility=View.VISIBLE}else{val v=generation;images.execute{if(v!=generation)return@execute;val decoded=runCatching{if(media.isNotBlank())decode(api.media(media),900)else bitmap(data,if(height>200)900 else 350)}.getOrNull();if(decoded!=null)main.post{if(v==generation&&active&&!locked){bitmaps.put(key,decoded);iv.setImageBitmap(decoded);iv.visibility=View.VISIBLE}}}}}
+        return frame
     }
-    private fun saveBlob(url: String, disposition: String?, mime: String?) {
-        // A synchronous JS request scoped to the current page, no exposed JS bridge.
-        val script = "(function(){try{var x=new XMLHttpRequest();x.open('GET',"+JSONObject.quote(url)+",false);x.overrideMimeType('text/plain; charset=x-user-defined');x.send();if((x.status!==200&&x.status!==0)||x.responseText.length>20971520)return null;var s=x.responseText,b='';for(var i=0;i<s.length;i++)b+=String.fromCharCode(s.charCodeAt(i)&255);return btoa(b);}catch(e){return null;}})()"
-        web.evaluateJavascript(script) { result ->
-            if (result == null || result == "null") { toast("Unable to save this document"); return@evaluateJavascript }
-            val name = filename(url, disposition, mime)
-            Thread {
-                try {
-                    val encoded = JSONArray("[$result]").getString(0)
-                    val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
-                    storeDownload(name, mime ?: "application/octet-stream") { it.write(bytes) }
-                    runOnUiThread { toast("Saved to Downloads: $name") }
-                } catch (_: Exception) { runOnUiThread { toast("Unable to save this document") } }
-            }.start()
+    private fun initials(n:String)=n.split(" ").filter{it.isNotBlank()}.take(2).joinToString(""){it.take(1)}
+    private fun home(p:LinearLayout){
+        val hero=FrameLayout(this).apply{background=gradient(Color.rgb(133,74,102),Color.rgb(24,24,28),32);clipToOutline=true}
+        val img=photo(employee.s("dpDataUrl"),initials(currentName()),height=440);hero.addView(img,FrameLayout.LayoutParams(-1,dp(400)).apply{topMargin=dp(8);leftMargin=dp(10);rightMargin=dp(10)})
+        val fade=View(this).apply{background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.TRANSPARENT,Color.rgb(16,16,16)))};hero.addView(fade,FrameLayout.LayoutParams(-1,dp(230),Gravity.BOTTOM))
+        val copy=col(20);copy.addView(label("Hola, ${employee.s("firstName")}!",43f,text,true).apply{gravity=Gravity.CENTER});copy.space(6);copy.addView(label(listOf(employee.s("designation"),employee.s("department")).filter{it.isNotBlank()}.joinToString(" · "),15f,muted).apply{gravity=Gravity.CENTER});hero.addView(copy,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        hero.addView(action("Photo"){choosePhoto()}.apply{contentDescription="Change profile photo"},FrameLayout.LayoutParams(dp(72),dp(45),Gravity.TOP or Gravity.END).apply{topMargin=dp(16);rightMargin=dp(16)});p.full(hero,450);p.space(12)
+        val metrics=row();listOf(Triple("Payslips",employee.items("payslips").size,"Payslips"),Triple("Claims",workspace.items("reimbursements").count{it.s("status")=="Pending"},"Reimbursements"),Triple("Requests",workspace.items("employeeRequests").count{it.s("status")=="Pending"},"Team requests")).forEach{(t,n,d)->val c=card();c.addView(label(n.toString(),29f,accent,true).apply{gravity=Gravity.CENTER});c.space(5);c.addView(label(t,12f,muted).apply{gravity=Gravity.CENTER});c.setOnClickListener{go(d)};metrics.addView(c,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),0,dp(3),0)})};p.full(metrics)
+        section(p,"What’s happening");val anns=squad.items("announcements").filter{it.s("kind")!="popup"};if(anns.isEmpty())p.addText("No new announcements.",14f,muted);anns.forEach{announcement(p,it)}
+        val celebrations=squad.items("people").filter{it.optBoolean("birthday")||it.optBoolean("anniversary")};if(celebrations.isNotEmpty()){section(p,"Celebrations");celebrations.forEach{personCard(p,it,false)}}
+        section(p,"Your workspace");listOf("Profile","Payslips","Insurance","Leave","Reimbursements","Team requests").forEach{p.full(action(it){go(it)});p.space(8)}
+    }
+    private fun choosePhoto(){showChoices("Update photo",arrayOf("Choose from device","Take a photo")){if(it=="Take a photo"){try{startActivityForResult(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE),43)}catch(_:Exception){toast("Camera unavailable.")}}else pickFile("image/*"){uri->runTask("Updating photo…",{val mime=contentResolver.getType(uri)?:"";require(mime in listOf("image/jpeg","image/png","image/webp")){"Choose JPG, PNG or WebP."};val bytes=contentResolver.openInputStream(uri)!!.use{it.bounded(2_000_000)};api.workspaceAction(json("action" to "profile","fields" to json("dpDataUrl" to "data:$mime;base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP))))},{workspace=it;render()})}}}
+    private fun pickFile(mime:String,done:(Uri)->Unit){picked=done;startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type=mime;addCategory(Intent.CATEGORY_OPENABLE)},41)}
+    private fun external(link:String){try{val u=Uri.parse(link);require(u.scheme in listOf("https","mailto","tel")&&u.userInfo==null);startActivity(Intent(Intent.ACTION_VIEW,u))}catch(_:Exception){toast("No compatible app for this link.")}}
+    private fun personCard(p:LinearLayout,person:JSONObject,large:Boolean){
+        val c=card();val n=person.s("name");c.full(photo(person.s("photo"),initials(n),height=if(large)200 else 150),if(large)200 else 150);c.space(10);c.addText(n,20f,text,true);c.space(4);c.addText(listOf(person.s("designation"),person.s("department"),person.s("company")).filter{it.isNotBlank()}.joinToString(" · "),13f,muted)
+        if(person.optBoolean("birthday")||person.optBoolean("anniversary")){c.space(5);c.addText(if(person.optBoolean("birthday"))"Birthday today" else "Work anniversary",13f,accent,true)}
+        c.space(8);if(person.s("id")!=employeeId)c.full(action("Connect",true){tab="Connect";contact=person.s("id");render()});val links=row();if(person.s("whatsapp").isNotBlank())links.weight(action("WhatsApp"){val digits=person.s("whatsapp").filter{it.isDigit()};external("https://wa.me/"+if(digits.length==10)"91"+digits else digits)});if(person.s("email").isNotBlank())links.weight(action("Email"){external("mailto:"+person.s("email"))});if(links.childCount>0){c.space(6);c.full(links)};p.full(c);p.space(10)
+    }
+    private fun directory(p:LinearLayout){
+        p.addText("Directory",36f,text,true);p.space();val q=field("Search teammates",directoryQuery);p.full(q);p.space(8)
+        val filter=row();filter.weight(action(if(directoryGrid)"Grid" else "List"){directoryGrid=!directoryGrid;render()});filter.weight(action("Filter"){val fields=arrayOf("Company","Department","Designation","Sort","Clear");showChoices("Filter teammates",fields){f->if(f=="Clear"){company="";department="";designation="";sortBy="Name A–Z";render()}else{val key=f.lowercase();val values=if(f=="Sort")arrayOf("Name A–Z","Name Z–A","Recently joined","Celebrations")else (listOf("All")+squad.items("people").map{it.s(key)}.filter{it.isNotBlank()}.distinct().sorted()).toTypedArray();showChoices(f,values){v->when(f){"Company"->company=if(v=="All")"" else v;"Department"->department=if(v=="All")"" else v;"Designation"->designation=if(v=="All")"" else v;else->sortBy=v};render()}}}});p.full(filter);p.space(12)
+        val result=col();p.full(result)
+        fun populate(){result.removeAllViews();val all=squad.items("people").filter{a->listOf(a.s("name"),a.s("department"),a.s("designation"),a.s("company")).joinToString(" ").contains(directoryQuery,true)&&(company.isBlank()||a.s("company")==company)&&(department.isBlank()||a.s("department")==department)&&(designation.isBlank()||a.s("designation")==designation)}.let{when(sortBy){"Name Z–A"->it.sortedByDescending{a->a.s("name").lowercase()};"Recently joined"->it.sortedByDescending{a->a.s("joined")};"Celebrations"->it.sortedByDescending{a->a.optBoolean("birthday")||a.optBoolean("anniversary")};else->it.sortedBy{a->a.s("name").lowercase()}}};if(all.isEmpty()){result.addText("No matching members.",15f,muted);return};if(directoryGrid){all.take(directoryLimit).chunked(2).forEach{pair->val r=row();pair.forEach{a->val cell=col(4);personCard(cell,a,false);r.addView(cell,LinearLayout.LayoutParams(0,-2,1f))};if(pair.size==1)r.addView(View(this),LinearLayout.LayoutParams(0,1,1f));result.full(r)}}else all.take(directoryLimit).forEach{personCard(result,it,true)};if(all.size>directoryLimit)result.full(action("Show more"){directoryLimit+=32;populate()})}
+        populate();q.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,a:Int,c:Int,f:Int){};override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){directoryQuery=s.toString();directoryLimit=32;populate()};override fun afterTextChanged(s:android.text.Editable?){} })
+    }
+    private fun connect(p:LinearLayout){
+        val people=squad.items("people").filter{it.s("id")!=employeeId};val me=people.firstOrNull{it.s("id")==contact}
+        if(me!=null){
+            val top=row();top.addView(action("‹"){contact="";render()},LinearLayout.LayoutParams(dp(46),dp(46)));top.addView(photo(me.s("photo"),initials(me.s("name")),height=46),LinearLayout.LayoutParams(dp(46),dp(46)).apply{setMargins(dp(10),0,dp(10),0)});top.weight(label(me.s("name"),21f,text,true));p.full(top);p.space(10);p.addText("Preview chat is not end-to-end encrypted.",12f,muted)
+            if(settings.s("secureConnectUrl").isNotBlank()){p.space(8);p.full(action("Open secure chat"){external(settings.s("secureConnectUrl"))})}
+            val blocked=(squad.optJSONArray("blocked")?:JSONArray()).let{a->(0 until a.length()).any{a.optString(it)==contact}}
+            p.space(8);p.full(action(if(blocked)"Unblock" else "Block"){squadAction(json("action" to "block","to" to contact))});p.space(10)
+            val messages=squad.items("messages").filter{it.s("from")==contact||it.s("to")==contact}.sortedBy{it.s("createdAt")}
+            messages.lastOrNull()?.let{chatSeen[contact]=it.s("createdAt")}
+            if(messages.isEmpty())p.addText("Start a conversation.",15f,muted)
+            messages.takeLast(150).forEach{m->val mine=m.s("from")==employeeId;val bubble=col(12).apply{background=rounded(if(mine)accent else surface,20)};bubble.addText(m.s("text"),16f,if(mine)bg else text);bubble.space(4);bubble.addText(m.s("createdAt").take(16).replace("T"," · "),10f,if(mine)bg else muted);bubble.setOnLongClickListener{if(mine)confirm("Remove this message?"){squadAction(json("action" to "remove-message","id" to m.s("id")))};mine};p.addView(bubble,LinearLayout.LayoutParams((resources.displayMetrics.widthPixels*.76).toInt(),-2).apply{gravity=if(mine)Gravity.END else Gravity.START;bottomMargin=dp(8)})}
+            p.space();val input=field("Message");p.full(input);p.space(6);p.full(action(if(settings.optBoolean("chatEnabled")&&!blocked)"Send" else "Chat unavailable",true){if(settings.optBoolean("chatEnabled")&&!blocked&&str(input).isNotBlank())squadAction(json("action" to "message","to" to contact,"text" to str(input)))else toast("Chat is disabled or message is empty.")});return
         }
+        val hero=col(20).apply{background=gradient(Color.rgb(70,106,109),Color.rgb(128,109,149),28)};val q=field("Search teammates",chatQuery);hero.full(q);hero.space(24);hero.addText("Let’s stay\nconnected.",39f,text,true);hero.space(16)
+        val h=HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false};val avatars=row();people.take(50).forEach{a->val b=col(5);b.full(photo(a.s("photo"),initials(a.s("name")),height=60),60);b.addView(label(a.s("name").substringBefore(' '),11f,text).apply{gravity=Gravity.CENTER;maxLines=1});b.setOnClickListener{contact=a.s("id");render()};avatars.addView(b,LinearLayout.LayoutParams(dp(78),-2))};h.addView(avatars);hero.full(h);p.full(hero);p.space(12)
+        if(settings.s("secureConnectUrl").isNotBlank()){p.full(action("Open secure conversations"){external(settings.s("secureConnectUrl"))});p.space(8)}
+        if(!settings.optBoolean("chatEnabled"))p.addText("Chat preview is disabled by your administrator.",13f,muted)
+        val listTitle=row();listTitle.weight(label(if(archived)"Archived" else "Conversations",24f,text,true));listTitle.addView(action(if(archived)"Chats" else "Archived"){archived=!archived;render()});p.full(listTitle)
+        val list=col();p.full(list)
+        fun populate(){list.removeAllViews();val all=squad.items("messages");val ordered=people.filter{(hiddenChats.contains(it.s("id"))==archived)&&it.s("name").contains(chatQuery,true)}.sortedWith(compareByDescending<JSONObject>{pinned.contains(it.s("id"))}.thenByDescending{a->all.filter{it.s("from")==a.s("id")||it.s("to")==a.s("id")}.maxOfOrNull{it.s("createdAt")}?:""}.thenBy{it.s("name")})
+            ordered.forEach{a->val id=a.s("id");val history=all.filter{it.s("from")==id||it.s("to")==id};val last=history.maxByOrNull{it.s("createdAt")};val unread=history.count{it.s("from")==id&&it.s("createdAt")>(chatSeen[id]?:"")};val r=row().apply{setPadding(0,dp(12),0,dp(12))};r.addView(photo(a.s("photo"),initials(a.s("name")),height=54),LinearLayout.LayoutParams(dp(54),dp(54)));val c=col(10);c.addText((if(pinned.contains(id))"• " else "")+a.s("name"),16f,text,true);c.space(4);c.addText(last?.s("text")?.take(65)?:a.s("designation"),13f,muted);if(last!=null)c.addText(last.s("createdAt").take(16).replace("T"," "),10f,muted);r.weight(c);if(unread>0)r.addView(label(unread.toString(),13f,accent,true));r.addView(action("⋯"){showChoices(a.s("name"),arrayOf(if(pinned.contains(id))"Unpin" else "Pin",if(hiddenChats.contains(id))"Restore" else "Archive")){v->if(v=="Pin")pinned.add(id)else if(v=="Unpin")pinned.remove(id)else if(v=="Archive")hiddenChats.add(id)else hiddenChats.remove(id);persist();render()}});r.setOnClickListener{contact=id;render()};list.full(r)};if(ordered.isEmpty())list.addText("No conversations.",15f,muted)}
+        populate();q.addTextChangedListener(object:android.text.TextWatcher{override fun beforeTextChanged(s:CharSequence?,a:Int,c:Int,f:Int){};override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){chatQuery=s.toString();populate()};override fun afterTextChanged(s:android.text.Editable?){} })
     }
-    private fun toast(message: String) { Toast.makeText(this, message, Toast.LENGTH_LONG).show() }
-    override fun onBackPressed() {
-        if (appLocked) { finish(); return }
-        if (error) { if (web.canGoBack()) { error = false; overlay.visibility = View.GONE; web.goBack() } else confirmExit() }
-        else if (web.canGoBack()) web.goBack() else confirmExit()
+    private fun announcement(p:LinearLayout,a:JSONObject){val c=card();if(a.s("image").isNotBlank()){c.full(photo(a.s("image"),"SS",height=220),220);c.space(10)};c.addText(a.s("title"),23f,text,true);c.space(6);c.addText(a.s("text"),15f,muted);if(a.s("link").isNotBlank()){c.space(8);c.full(action("Open"){external(a.s("link"))})};p.full(c);p.space(10)}
+    private fun maybePopup(){if(!foreground||!active||locked||busy||formOpen)return;val prefs=getSharedPreferences("native_squad_ui",MODE_PRIVATE);val a=squad.items("announcements").firstOrNull{val k="popup:$employeeId:"+it.s("id");val prev=prefs.getString(k,"");it.s("kind")=="popup"&&!shown.contains(it.s("id"))&&(it.s("frequency")=="launch"||it.s("frequency")=="daily"&&prev!=LocalDate.now().toString()||prev.isNullOrBlank())};if(a!=null){shown.add(a.s("id"));prefs.edit().putString("popup:$employeeId:"+a.s("id"),LocalDate.now().toString()).apply();val c=col(18);if(a.s("image").isNotBlank())c.full(photo(a.s("image"),"SS",height=250),250);c.space();c.addText(a.s("text"),16f);formOpen=true;appDialog=AlertDialog.Builder(this).setTitle(a.s("title")).setView(c).setPositiveButton("Close",null).apply{if(a.s("link").isNotBlank())setNeutralButton("Open"){_,_->external(a.s("link"))}}.create().apply{setOnDismissListener{formOpen=false};show()}}}
+    private fun notifications(p:LinearLayout){p.addText("Notifications",35f,text,true);p.space();squad.items("announcements").let{if(it.isEmpty())p.addText("You’re all caught up.",15f,muted)else it.forEach{a->announcement(p,a)}};if(settings.s("version").isNotBlank()){section(p,"App update · "+settings.s("version"));p.addText(settings.s("notes"));if(settings.s("url").isNotBlank()){p.space();p.full(action("Download update",true){external(settings.s("url"))})}}}
+    private fun feed(p:LinearLayout){p.addText("Feed",38f,text,true);p.space();p.full(action("Create post",true){createPost()});p.space(12)
+        squad.items("posts").take(feedLimit).forEach{a->val c=card();val author=person(a.s("authorId"));val top=row();top.addView(photo(author.s("photo"),initials(author.s("name")),height=44),LinearLayout.LayoutParams(dp(44),dp(44)));val copy=col(8);copy.addText(author.s("name"),16f,text,true);copy.addText(a.s("createdAt").take(10)+(if(a.optBoolean("story"))" · Story" else ""),12f,muted);top.weight(copy);c.full(top);if(a.s("text").isNotBlank()){c.space(10);c.addText(a.s("text"),17f)}
+            if(a.s("image").isNotBlank()){c.space(10);c.full(photo(a.s("image"),"SS",height=250),250)}
+            a.items("media").forEach{m->c.space(8);if(m.s("mime").startsWith("image/"))c.full(photo("","SS",m.s("id"),230),230)else c.full(action("Play video"){runTask("Loading video…",{val file=java.io.File.createTempFile("native-video-",".tmp",cacheDir);try{file.writeBytes(api.media(m.s("id")));file}catch(e:Exception){file.delete();throw e}},{file->playVideo(file,m.s("mime"))})})}
+            c.space(10);val r=row();r.weight(action((if(a.optBoolean("liked"))"♥" else "♡")+" "+a.optInt("likes")){squadAction(json("action" to "like","id" to a.s("id")))});r.weight(action(if(a.optBoolean("saved"))"Saved" else "Save"){squadAction(json("action" to "save","id" to a.s("id")))});r.weight(action("React"){showChoices("React",arrayOf("❤️","👍","🎉","🔥","👏")){emoji->squadAction(json("action" to "reaction","id" to a.s("id"),"emoji" to emoji))}});c.full(r);c.space(8)
+            a.items("comments").forEach{m->c.addText(person(m.s("authorId")).s("name")+": "+m.s("text"),13f,muted)};c.full(action("Comment"){form("Comment",listOf("Message" to field("Write a comment"))){v->if(v[0].isNotBlank())squadAction(json("action" to "comment","id" to a.s("id"),"text" to v[0]))}});c.space(8);c.full(action("More"){val opts=if(a.s("authorId")==employeeId)arrayOf("Edit","Delete","Report")else arrayOf("Report");showChoices("Post",opts){when(it){"Edit"->form("Edit post",listOf("Text" to field("Text",a.s("text")))){v->squadAction(json("action" to "edit","id" to a.s("id"),"text" to v[0]))};"Delete"->confirm("Remove this post?"){squadAction(json("action" to "delete","id" to a.s("id")))};else->squadAction(json("action" to "report","id" to a.s("id"))){toast("Reported.")}}}});p.full(c);p.space(12)}
+        if(squad.items("posts").size>feedLimit)p.full(action("Show more"){feedLimit+=20;render(true)});if(squad.items("posts").isEmpty())p.addText("Be the first to share a moment.",15f,muted)
     }
-    private fun confirmExit() { AlertDialog.Builder(this).setTitle("Close Shreyas Squad?").setNegativeButton("Stay", null).setPositiveButton("Close") { _, _ -> finish() }.show() }
-    override fun onSaveInstanceState(outState: Bundle) { web.saveState(outState); super.onSaveInstanceState(outState) }
-    override fun onPause() { CookieManager.getInstance().flush(); super.onPause() }
-    override fun onDestroy() {
-        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
-        authenticationCancellation?.cancel()
-        pendingWebCamera?.deny()
-        finishPicker(null)
-        web.stopLoading(); web.destroy()
-        super.onDestroy()
+
+    private fun playVideo(file:java.io.File,mime:String){
+        val box=col(12);val v=VideoView(this);box.full(v,270);val controls=MediaController(this);controls.setAnchorView(v);v.setMediaController(controls);v.setVideoPath(file.absolutePath);v.setOnPreparedListener{v.start()};v.setOnErrorListener{_,_,_->toast("Video format could not be played.");true}
+        box.space();box.full(action("Save video"){runTask("Preparing video…",{file.readBytes()},{saveFile(it,if(mime=="video/webm")"video.webm" else "video.mp4",mime)})})
+        formOpen=true;appDialog=AlertDialog.Builder(this).setTitle("Video").setView(box).setPositiveButton("Close",null).create().apply{setOnDismissListener{v.stopPlayback();file.delete();formOpen=false};show()}
     }
+    private fun createPost(){if(!settings.optBoolean("posting",true)){toast("Posting is disabled.");return};val caption=field("Write something…","",InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE);val c=col(18);c.full(caption);val story=CheckBox(this).apply{text="24-hour story";setTextColor(this@MainActivity.text)};c.full(story);val attachments=mutableListOf<JSONObject>();val info=label("No attachments",12f,muted);c.full(info);c.full(action("Add photo / video"){pickFile("*/*"){uri->runTask("Uploading…",{val mime=contentResolver.getType(uri)?:"";require(mime in listOf("image/jpeg","image/png","image/webp","video/mp4","video/webm")){"Choose a supported image or video."};require(attachments.size<6){"At most six attachments."};val bytes=contentResolver.openInputStream(uri)!!.use{it.bounded(15_000_000)};api.upload(bytes,mime)},{attachments.add(it);info.text="${attachments.size} attachment(s)"})}});formOpen=true;appDialog=AlertDialog.Builder(this).setTitle("New post").setView(c).setNegativeButton("Cancel",null).setPositiveButton("Publish",null).create().apply{setOnDismissListener{formOpen=false};show();getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(busy)return@setOnClickListener;if(str(caption).isBlank()&&attachments.isEmpty()){toast("Add text or media.");return@setOnClickListener};dismiss();squadAction(json("action" to "post","text" to str(caption),"story" to story.isChecked,"media" to JSONArray(attachments.map{it.s("id")})))}}}
+    private fun life(p:LinearLayout){p.addText("Squad Life",37f,text,true);p.space(10);p.full(action("Raise a request",true){showChoices("Choose a category",arrayOf("Blood donation","Food poll","Weekend plan","Ride","Squad help","Event")){kind->val fields=mutableListOf("Title" to field("Title"),"Details" to field("Details"));when(kind){"Blood donation"->fields.addAll(listOf("Blood group" to field("O+"),"Hospital" to field("Hospital"),"Consented contact" to field("Contact"))); "Food poll"->fields.add("Options (comma separated)" to field("Dosa, Rice")); "Ride"->fields.addAll(listOf("General route" to field("Route"),"Request / Offer" to field("Request or Offer","Request"),"Date and time (YYYY-MM-DDTHH:mm)" to field("Date and time")))};form(kind,fields){v->val a=json("action" to "request","kind" to kind,"title" to v[0],"text" to v[1]);when(kind){"Blood donation"->{a.put("bloodGroup",v[2]);a.put("hospital",v[3]);a.put("contact",v[4])};"Food poll"->a.put("options",JSONArray(v[2].split(",").map{it.trim()}.filter{it.isNotBlank()}));"Ride"->{a.put("route",v[2]);a.put("rideType",v[3]);a.put("time",runCatching{LocalDateTime.parse(v[4]).atZone(ZoneId.systemDefault()).toInstant().toString()}.getOrDefault(""))}};squadAction(a)}}});p.space(10)
+        p.full(action("Volunteer as a blood donor"){showChoices("Blood group",arrayOf("A+","A-","B+","B-","AB+","AB-","O+","O-","Withdraw consent")){g->if(g=="Withdraw consent")squadAction(json("action" to "donor","group" to "O+","optIn" to false))else confirm("Share your blood group and availability with authenticated colleagues for matching?"){squadAction(json("action" to "donor","group" to g,"optIn" to true,"available" to true,"share" to true))}}});p.space(10)
+        val r=row();r.weight(action("Lunch ideas"){toast(listOf("Dosa","Biryani","South Indian meals","Rice bowl","Sandwich").random())});r.weight(action("Weekend spots"){external("https://www.google.com/maps/search/weekend+getaways+near+Hyderabad/")});p.full(r);p.space(8);p.full(action("Nearby food"){external("https://www.google.com/maps/search/restaurants/")})
+        if(settings.optBoolean("placesConfigured")){p.space(8);p.full(action("Search nearby places"){showChoices("Discover",arrayOf("restaurants","cafes","weekend attractions","blood banks")){category->form("Search area",listOf("Area" to field("Area","Hyderabad"))){v->runTask("Searching…",{api.discover(category,v[0])},{result->val places=result.items("places");if(places.isEmpty())toast("No places found.")else showChoices("Results",places.map{it.s("name")+" · "+it.s("address")}.toTypedArray()){selected->places.firstOrNull{it.s("name")+" · "+it.s("address")==selected}?.s("url")?.let{external(it)}}})}}})};squad.items("recommendations").forEach{a->p.space(8);val c=card();c.addText(a.s("title"),20f,text,true);c.addText(a.s("text"),14f,muted);if(a.s("url").isNotBlank())c.full(action("Explore"){external(a.s("url"))});c.full(action("Toggle favourite"){squadAction(json("action" to "favorite","key" to a.s("id")))});p.full(c)}
+        section(p,"Community requests");squad.items("requests").forEach{a->val c=card();c.addText(a.s("kind")+" · "+a.s("status"),13f,accent);c.space(5);c.addText(a.s("title"),22f,text,true);c.space(5);c.addText(a.s("text"));for(k in listOf("bloodGroup","hospital","contact","route","time"))if(a.s(k).isNotBlank())c.addText(a.s(k),14f,muted);a.items("votes").forEach{v->c.space(5);c.full(action(v.s("option")+" · "+v.optInt("count")+" votes"){if(a.s("status")=="Open")squadAction(json("action" to "vote","id" to a.s("id"),"option" to v.s("option")))})};val matches=a.optJSONArray("matches")?:JSONArray();for(i in 0 until matches.length()){val id=matches.optString(i);c.full(action("Contact "+person(id).s("name")){tab="Connect";contact=id;render()})};a.items("responses").forEach{v->c.addText(person(v.s("authorId")).s("name")+": "+v.s("text"),13f,muted)};if(a.s("status")=="Open"){c.space(8);c.full(action("Respond"){form("Respond",listOf("Message" to field("Message"))){v->squadAction(json("action" to "respond","id" to a.s("id"),"text" to v[0]))}});if(a.s("authorId")==employeeId)c.full(action("Mark fulfilled"){squadAction(json("action" to "close","id" to a.s("id")))})};p.full(c);p.space(10)}
+    }
+    private fun details(p:LinearLayout,heading:String,o:JSONObject,fields:List<Pair<String,String>>){val c=card();c.addText(heading,23f,text,true);fields.forEach{(k,title)->val v=o.s(k);if(v.isNotBlank()){c.space(12);c.addText(title,12f,muted);c.space(3);c.addText(v,16f,text,true)}};p.full(c);p.space(12)}
+    private fun profile(p:LinearLayout){p.addText("My profile",34f,text,true);p.space();p.full(photo(employee.s("dpDataUrl"),initials(currentName()),height=260),260);p.space();p.full(action("Update photo"){choosePhoto()});p.space();details(p,"Employment",employee,listOf("firstName" to "First name","lastName" to "Last name","squadId" to "Squad ID","entity" to "Company","designation" to "Designation","department" to "Department","joiningDate" to "Joined","employmentType" to "Employment"))
+        val keys=listOf("phone" to "Phone","currentAddress" to "Current address","emergencyContactName" to "Emergency contact","emergencyPhone" to "Emergency phone");details(p,"Contact details",employee,keys+listOf("companyEmail" to "Work email","email" to "Email"));p.full(action("Edit contact details",true){val old=json(*keys.filter{employee.has(it.first)}.map{it.first to employee.opt(it.first)}.toTypedArray());form("Contact details",keys.map{(k,t)->t to field(t,employee.s(k))}){v->portalAction(json("action" to "profile","expectedFields" to old,"fields" to json(*keys.mapIndexed{i,k->k.first to v[i]}.toTypedArray())))}})
+    }
+    private fun attachment(p:LinearLayout,raw:String,fileName:String,heading:String){val c=card();c.addText(heading,18f,text,true);c.addText(fileName,12f,muted);if(raw.startsWith("data:")){c.space(8);c.full(action("View / download"){val mime=raw.substringAfter("data:").substringBefore(';');if(mime !in listOf("application/pdf","image/jpeg","image/png","image/webp","image/gif","text/plain","text/csv","application/msword","application/vnd.ms-excel","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")){toast("Unsupported file type.");return@action};runTask("Preparing document…",{Base64.decode(raw.substringAfter(','),Base64.DEFAULT)},{bytes->previewAttachment(bytes,fileName.ifBlank{"document"},mime)})})}else if(raw.startsWith("https://"))c.full(action("Open document"){external(raw)});p.full(c);p.space(8)}
+
+    private fun previewAttachment(bytes:ByteArray,fileName:String,mime:String){
+        if(mime.startsWith("image/")){val image=decode(bytes,900);if(image==null){toast("Unable to display image.");return};val v=ImageView(this).apply{setImageBitmap(image);scaleType=ImageView.ScaleType.FIT_CENTER;adjustViewBounds=true};val c=col(12);c.full(v,350);formOpen=true;appDialog=AlertDialog.Builder(this).setTitle(fileName).setView(c).setNegativeButton("Close",null).setPositiveButton("Save file"){_,_->saveFile(bytes,fileName,mime)}.create().apply{setOnDismissListener{formOpen=false};show()};return}
+        if(mime=="application/pdf"){runTask("Preparing PDF preview…",{val file=java.io.File.createTempFile("native-pdf-",".pdf",cacheDir);try{file.writeBytes(bytes);android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY).use{descriptor->android.graphics.pdf.PdfRenderer(descriptor).use{renderer->val picture=renderer.openPage(0).use{page->val width=800;val height=(page.height.toFloat()/page.width*width).toInt().coerceIn(1,1800);Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888).apply{eraseColor(Color.WHITE);page.render(this,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)}};Pair(picture,renderer.pageCount)}}}finally{file.delete()}},{(picture,count)->val c=col(10);val img=ImageView(this).apply{setImageBitmap(picture);scaleType=ImageView.ScaleType.FIT_CENTER};c.full(img,380);c.addText("Page 1 of $count · Download to view full document.",12f,muted);formOpen=true;appDialog=AlertDialog.Builder(this).setTitle(fileName).setView(c).setNegativeButton("Close",null).setPositiveButton("Save PDF"){_,_->saveFile(bytes,fileName,mime)}.create().apply{setOnDismissListener{formOpen=false};show()}});return}
+        saveFile(bytes,fileName,mime)
+    }
+    private fun documents(p:LinearLayout){p.addText("Documents & assets",32f,text,true);p.space();employee.items("documents").forEach{attachment(p,it.s("fileDataUrl"),it.s("fileName"),it.s("name").ifBlank{it.s("category")})};if(employee.items("documents").isEmpty())p.addText("No documents added.",15f,muted);section(p,"Assigned assets");employee.items("assets").forEach{a->details(p,a.s("name").ifBlank{"Asset"},a,listOf("assetName" to "Asset","category" to "Category","serialNumber" to "Serial number","assignedDate" to "Assigned","status" to "Status","condition" to "Condition"))};if(employee.items("assets").isEmpty())p.addText("No assets assigned.",15f,muted)}
+    private fun insurance(p:LinearLayout){p.addText("My insurance",35f,text,true);p.space();val i=employee.obj("insurance");if(i.length()==0)p.addText("No insurance details. Contact HR.",15f,muted)else{details(p,"Policy details",i,listOf("insuredName" to "Insured name","provider" to "Provider","policyNumber" to "Policy number","memberId" to "Member ID","planType" to "Plan","sumInsured" to "Sum insured","validFrom" to "Valid from","validTill" to "Valid until","tpaContact" to "Support contact","supportEmail" to "Support email"));if(i.s("cardDataUrl").isNotBlank())attachment(p,i.s("cardDataUrl"),i.s("cardFileName").ifBlank{"insurance-card"},"Insurance card")};employee.items("documents").filter{(it.s("name")+" "+it.s("fileName")).contains("insurance",true)}.forEach{attachment(p,it.s("fileDataUrl"),it.s("fileName"),it.s("name"))}}
+    private fun payslips(p:LinearLayout){p.addText("My payslips",35f,text,true);p.space();employee.items("payslips").forEach{s->val c=card();c.addText(s.s("month")+" · "+s.s("status"),20f,text,true);c.space(8);c.addText(money(s.optDouble("netSalary",0.0)),32f,accent,true);c.addText("Net salary",12f,muted);c.space(8);c.full(action("View payslip"){val d=col(16);d.addText(s.s("month"),25f,text,true);payLines(s).forEach{d.space(6);d.addText(it)};val scroll=ScrollView(this);scroll.addView(d);formOpen=true;appDialog=AlertDialog.Builder(this).setTitle("Payslip").setView(scroll).setNegativeButton("Close",null).setPositiveButton("Save PDF"){_,_->savePayslip(s)}.create().apply{setOnDismissListener{formOpen=false};show()}});c.space(8);c.full(action("Download PDF"){savePayslip(s)});p.full(c);p.space(10)};if(employee.items("payslips").isEmpty())p.addText("No published payslips.",15f,muted)}
+    private fun payLines(s:JSONObject):List<String>{val lines=mutableListOf("Employee: "+currentName(),"Company: "+employee.s("entity"),"Squad ID: "+employee.s("squadId"),"Period: "+s.s("month"),"Status: "+s.s("status"));for((k,t) in listOf("grossSalary" to "Gross salary","basicSalary" to "Basic","hra" to "HRA","otherAllowances" to "Other allowances"))lines.add("$t: "+money(s.optDouble(k,0.0)));s.items("additions").forEach{lines.add(it.s("label")+": "+money(it.optDouble("amount",0.0)))};for((k,t) in listOf("employeePf" to "Employee PF","pt" to "PT","tds" to "TDS","lopDeduction" to "LOP","advanceDeduction" to "Advance"))if(s.optDouble(k,0.0)!=0.0)lines.add("$t: "+money(s.optDouble(k,0.0)));s.items("customDeductions").forEach{lines.add(it.s("label")+": "+money(it.optDouble("amount",0.0)))};lines.add("Total deductions: "+money(s.optDouble("totalDeductions",0.0)));lines.add("Net salary: "+money(s.optDouble("netSalary",0.0)));return lines}
+    private fun savePayslip(s:JSONObject){val lines=payLines(s);runTask("Preparing PDF…",{val doc=android.graphics.pdf.PdfDocument();val paint=Paint(Paint.ANTI_ALIAS_FLAG);lines.chunked(28).forEachIndexed{index,chunk->val page=doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595,842,index+1).create());paint.textSize=22f;paint.typeface=Typeface.DEFAULT_BOLD;page.canvas.drawText("Shreyas Squad · Payslip",38f,52f,paint);paint.textSize=13f;paint.typeface=Typeface.DEFAULT;chunk.forEachIndexed{i,line->page.canvas.drawText(line.take(100),38f,92f+i*24f,paint)};doc.finishPage(page)};val stream=java.io.ByteArrayOutputStream();doc.writeTo(stream);doc.close();stream.toByteArray()},{saveFile(it,"payslip-"+s.s("month").replace(Regex("[^A-Za-z0-9-]"),"-")+".pdf","application/pdf")})}
+    private fun saveFile(bytes:ByteArray,name:String,mime:String){saveBytes=bytes;startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{type=mime;addCategory(Intent.CATEGORY_OPENABLE);putExtra(Intent.EXTRA_TITLE,name.replace(Regex("[/\\\\]"),"-").take(120))},42)}
+    private fun bank(p:LinearLayout){p.addText("Bank details",35f,text,true);p.space();val keys=listOf("accountHolderName" to "Account holder","accountNumber" to "Account number","ifscCode" to "IFSC","bankBranch" to "Branch","upiId" to "UPI ID");details(p,"Current details",employee,keys);p.full(action("Request bank update",true){form("Bank update",keys.map{(k,t)->t to field(t,employee.s(k))}+listOf("Reason" to field("Reason"))){v->val b=json(*keys.mapIndexed{i,k->k.first to v[i]}.toTypedArray());submitRequest(json("requestType" to "bank-update","requestedBankDetails" to b,"message" to v[5]))}});section(p,"Request history");requestCards(p,"bank-update")}
+    private fun submitRequest(record:JSONObject){record.put("id","native-"+UUID.randomUUID());portalAction(json("action" to "request","record" to record))}
+    private fun requestCards(p:LinearLayout,type:String){val items=workspace.items("employeeRequests").filter{it.s("requestType")==type};if(items.isEmpty())p.addText("No requests yet.",15f,muted);items.forEach{details(p,it.s("subject"),it,listOf("message" to "Message","status" to "Status","createdAt" to "Submitted","reviewRemarks" to "Review remarks","leaveFromDate" to "From","leaveToDate" to "To","leaveDays" to "Days","targetTeam" to "Team"))}}
+    private fun dateField(hint:String):EditText=field(hint,LocalDate.now().toString()).apply{isFocusable=false;isClickable=true;setOnClickListener{val now=LocalDate.now();DatePickerDialog(this@MainActivity,{_,y,m,d->setText(LocalDate.of(y,m+1,d).toString())},now.year,now.monthValue-1,now.dayOfMonth).show()}}
+    private fun leave(p:LinearLayout){p.addText("Leave",37f,text,true);p.space();p.full(action("Apply for leave",true){showChoices("Leave type",arrayOf("Casual Leave","Sick Leave","Earned Leave","Comp-Off","Unpaid Leave","Other")){type->form(type,listOf("From" to dateField("From"),"To" to dateField("To"),"Reason" to field("Reason"))){v->submitRequest(json("requestType" to "leave","leaveType" to type,"leaveFromDate" to v[0],"leaveToDate" to v[1],"message" to v[2]))}}});section(p,"Applications");requestCards(p,"leave")}
+    private fun requests(p:LinearLayout){p.addText("Team requests",35f,text,true);p.space();p.full(action("New request",true){showChoices("Send to",arrayOf("HR","Manager","Accounts","Admin")){team->form("Request to $team",listOf("Subject" to field("Subject"),"Message" to field("Message"))){v->submitRequest(json("requestType" to "general","targetTeam" to team,"subject" to v[0],"message" to v[1]))}}});section(p,"Requests");requestCards(p,"general")}
+    private fun claims(p:LinearLayout){p.addText("Reimbursements",34f,text,true);p.space();p.full(action("New reimbursement",true){showChoices("Expense type",arrayOf("Travel","Stay / Hotel","Logistics","Food & Per Diem","Equipment Rental","Local Conveyance","Event Expense","Other")){createClaim(it)}});section(p,"Your claims");workspace.items("reimbursements").forEach{a->val c=card();c.addText(a.s("type")+" · "+a.s("status"),16f,accent,true);c.space(5);c.addText(money(a.optDouble("amount",0.0)),27f,text,true);c.addText(a.s("eventName"));c.addText(a.s("description"),14f,muted);a.items("bills").forEach{b->attachment(c,b.s("dataUrl"),b.s("fileName"),"Bill")};if(a.s("status")=="Pending"){c.space(8);c.full(action("Withdraw pending claim"){confirm("Withdraw this pending claim?"){portalAction(json("action" to "delete-reimbursement","id" to a.s("id")))}})};p.full(c);p.space(10)}}
+    private fun createClaim(type:String){val c=col(18);val amount=field("Amount","",InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL);val event=field("Event name");val desc=field("Description");val date=dateField("Expense date");val approval=field("Approved by (optional)");listOf(amount,event,desc,date,approval).forEach{c.full(it);c.space(10)};val bills=mutableListOf<JSONObject>();val info=label("No bills attached",13f,muted);c.full(info);c.full(action("Attach bill"){pickFile("*/*"){uri->runTask("Reading bill…",{require(bills.size<4){"Attach up to four bills."};val mime=contentResolver.getType(uri)?:"";require(mime in listOf("image/jpeg","image/png","image/webp","image/gif","application/pdf","application/msword","application/vnd.ms-excel","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","text/plain","text/csv")){"Unsupported bill file."};val name=contentResolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0) else "bill"}?:"bill";val bytes=contentResolver.openInputStream(uri)!!.use{it.bounded(2_900_000)};json("fileName" to name.take(200),"fileType" to mime,"dataUrl" to "data:$mime;base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP))},{bills.add(it);info.text="${bills.size} bill(s) attached"})}});val scroll=ScrollView(this);scroll.addView(c);formOpen=true;appDialog=AlertDialog.Builder(this).setTitle("New claim · $type").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Submit",null).create().apply{setOnDismissListener{formOpen=false};show();getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener{if(busy)return@setOnClickListener;val amt=str(amount).toDoubleOrNull();if(amt==null||amt<=0||str(event).isBlank()||str(desc).isBlank()){toast("Enter amount, event and description.");return@setOnClickListener};dismiss();portalAction(json("action" to "reimbursement","record" to json("id" to "native-"+UUID.randomUUID(),"type" to type,"amount" to amt,"eventName" to str(event),"description" to str(desc),"expenseDateTime" to str(date)+"T12:00:00+05:30","approvedBy" to str(approval),"bills" to JSONArray(bills))))}}}
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){super.onActivityResult(requestCode,resultCode,data);if(requestCode==92){if(resultCode==RESULT_OK)unlock();return};if(requestCode==41){val f=picked;picked=null;if(resultCode==RESULT_OK)data?.data?.let{f?.invoke(it)};return};if(requestCode==42){val bytes=saveBytes;saveBytes=null;if(resultCode==RESULT_OK&&bytes!=null)data?.data?.let{uri->runTask("Saving file…",{contentResolver.openOutputStream(uri)!!.use{it.write(bytes)};true},{toast("File saved.")})};return};if(requestCode==43&&resultCode==RESULT_OK){val image=data?.extras?.get("data") as? Bitmap?:return;runTask("Updating photo…",{val stream=java.io.ByteArrayOutputStream();image.compress(Bitmap.CompressFormat.JPEG,90,stream);api.workspaceAction(json("action" to "profile","fields" to json("dpDataUrl" to "data:image/jpeg;base64,"+Base64.encodeToString(stream.toByteArray(),Base64.NO_WRAP))))},{workspace=it;render()})}}
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){super.onRequestPermissionsResult(requestCode,permissions,grantResults);if(requestCode==93)registerPush()}
+    @Deprecated("Android back callback retained for Android 10 compatibility") override fun onBackPressed(){if(locked){finish();return};if(contact.isNotBlank()&&tab=="Connect"){contact="";render();return};if(active&&tab!="Home"){go("Home");return};confirm("Exit Shreyas Squad?"){finish()}}
 }

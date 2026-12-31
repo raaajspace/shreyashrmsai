@@ -10,6 +10,7 @@ JAR="$SDK/platforms/android-35/android.jar"
 KL="${KOTLIN_LIB_DIR:-/tmp/gradle-8.9/lib}"
 KSTD="$KL/kotlin-stdlib-1.9.23.jar"
 B=standalone-build
+rm -rf "$B"
 mkdir -p "$B"/{gen,java,kotlin,dex}
 "$BT/aapt2" compile --dir app/src/main/res -o "$B/resources.zip"
 "$BT/aapt2" link -I "$JAR" --manifest app/src/main/AndroidManifest.xml --java "$B/gen" --min-sdk-version 29 --target-sdk-version 35 -o "$B/resources.apk" "$B/resources.zip"
