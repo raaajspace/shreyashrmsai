@@ -34,3 +34,6 @@ This build uses a dark branded splash, the same Android package and test signing
 ## 2.1 test build
 
 The test build additionally uses Android system biometric/device credentials (if a secure screen lock exists) on launch and after a minute in background. Use `assembleStandaloneDebug` for a dependency-free push-disabled variant. Use `assembleFirebaseDebug` for optional FCM; provide Gradle properties `SQUAD_FIREBASE_APPLICATION_ID`, `SQUAD_FIREBASE_API_KEY`, `SQUAD_FIREBASE_PROJECT_ID`, `SQUAD_FIREBASE_SENDER_ID` from the Firebase Android app configuration, never private server credentials. Configure the server FCM service account separately. The Firebase variant and actual delivery require real device testing. The native wrapper requires the corresponding server release for web features.
+
+## 2.2
+Version code 4, native hardware acceleration explicitly enabled, smoother first paint and touch vibration support. 60/90/120 Hz timing remains managed by Android/system WebView. Web UI ships from the server, so deploy the 2.2 web release to see the layout changes. No performance claims are made without physical-device testing.

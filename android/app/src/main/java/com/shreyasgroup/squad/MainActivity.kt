@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         window.statusBarColor = Color.rgb(16,16,16)
         window.navigationBarColor = Color.rgb(16,16,16)
         window.decorView.systemUiVisibility = 0
@@ -67,7 +67,11 @@ class MainActivity : Activity() {
                 insets
             }
         }
-        web = WebView(this)
+        web = WebView(this).apply {
+            setBackgroundColor(Color.rgb(16,16,16))
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = false
+        }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
         loading = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -177,7 +181,7 @@ class MainActivity : Activity() {
         CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, false) }
         web.settings.apply {
             javaScriptEnabled = true
-            userAgentString = userAgentString + " ShreyasSquad/2.1-test"
+            userAgentString = userAgentString + " ShreyasSquad/2.2-test"
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
@@ -204,6 +208,9 @@ class MainActivity : Activity() {
                 lastUrl = url
                 error = false
                 loading.visibility = View.VISIBLE
+            }
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (!error && !appLocked && trusted(Uri.parse(url))) overlay.visibility = View.GONE
             }
             override fun onPageFinished(view: WebView, url: String) {
                 CookieManager.getInstance().flush()

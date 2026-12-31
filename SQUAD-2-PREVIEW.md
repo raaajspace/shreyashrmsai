@@ -35,3 +35,10 @@ App Management is available to the owner and delegated admins with the new `app.
 - Device authentication uses Android system biometric/credential prompt when a secure screen lock exists. Re-locks after 60 seconds in background. No custom PIN storage.
 - `SQUAD_SECURE_CONNECT_URL` may point to an independently provisioned private Matrix/Element service. This is a link, not embedded encrypted messaging, account provisioning, or SSO. Group chat, encrypted media, calls and multi-device key management require configuring and testing that service. Existing unencrypted text preview remains disabled by default; do not enable it for confidential communication.
 - No migration or deployment has been performed. Existing workspace records are not copied or reseeded. Review and validate with a separate staging MySQL database and a test account before production; provider-backed features require configuration and device testing.
+
+## 2.2 design refresh
+- Clean logo-based header, notifications with per-device seen badge, accessible hamburger drawer containing HRMS modules and sign-out. No employee identifiers in header.
+- New original portrait-led home hero with gradients, personal greeting, profile upload unchanged. New Connect search, quick-start contacts, conversation previews, local unread badges and local pin/archive controls (swipe left to reveal), plus existing authenticated messages.
+- Native hardware-accelerated WebView, draw-ready splash dismissal and optional short touch vibration. Lower-cost UI transitions, lazy image decoding and foreground polling with overlapping requests suppressed. Real-device frame pacing has not been benchmarked.
+- Read markers and pin/archive settings are browser/device-local, not synchronized. No online presence, mute delivery or end-to-end encryption is implied; optional secure service remains separate.
+- No database schema or server-side code changes in 2.2. Test standalone APK requires the updated hosted web build; optional Firebase flavor remains configuration-dependent.

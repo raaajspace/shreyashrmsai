@@ -1,0 +1,43 @@
+import {useMemo,useRef,useState,useEffect,type FormEvent} from 'react';
+import {ArrowLeft,ArrowUpRight,Search,Plus,Send,MoreHorizontal,Pin,Archive,ArchiveRestore,ShieldAlert} from 'lucide-react';
+import type {SquadState,SquadPerson} from '../utils/squadApi';
+type Props={data:SquadState;id:string;contact:string;setContact:(id:string)=>void;text:string;setText:(t:string)=>void;busy:boolean;act:(body:unknown)=>Promise<boolean>};
+type Prefs={pinned:string[];archived:string[];seen:Record<string,string>};
+const empty:Prefs={pinned:[],archived:[],seen:{}};
+function getPrefs(id:string):Prefs{try{const p=JSON.parse(localStorage.getItem('squad:connect:'+id)||'null');return p&&Array.isArray(p.pinned)&&Array.isArray(p.archived)&&p.seen&&typeof p.seen==='object'?p:empty}catch{return empty}}
+function Avatar({person}:{person:SquadPerson}){return <span className="squad-connect-avatar">{person.photo?<img src={person.photo} alt="" loading="lazy" decoding="async"/>:<span>{person.name.split(' ').map(s=>s[0]).slice(0,2).join('')}</span>}</span>}
+function stamp(value:string){const date=new Date(value);if(!Number.isFinite(date.getTime()))return '';return date.toDateString()===new Date().toDateString()?date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):date.toLocaleDateString([],{month:'short',day:'numeric'})}
+export function SquadConnect({data,id,contact,setContact,text,setText,busy,act}:Props){
+ const [query,setQuery]=useState(''),[showAll,setShowAll]=useState(false),[showArchived,setShowArchived]=useState(false),[menu,setMenu]=useState(''),[prefs,setPrefs]=useState(()=>getPrefs(id));
+ const list=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null);
+ const touch=useRef<{id:string;x:number;y:number}|null>(null),suppressTap=useRef(0);
+ const people=useMemo(()=>data.people.filter(p=>p.id!==id),[data.people,id]);
+ const byPerson=useMemo(()=>{const map=new Map<string,any[]>();for(const message of data.messages){const other=message.from===id?message.to:message.from;const previous=map.get(other)||[];previous.push(message);map.set(other,previous)}for(const messages of map.values())messages.sort((a,b)=>a.createdAt.localeCompare(b.createdAt));return map},[data.messages,id]);
+ const current=people.find(p=>p.id===contact),messages=byPerson.get(contact)||[],last=messages.at(-1);
+ const save=(f:(p:Prefs)=>Prefs)=>setPrefs(old=>{const next=f(old);try{localStorage.setItem('squad:connect:'+id,JSON.stringify(next))}catch{}return next});
+ useEffect(()=>{setPrefs(getPrefs(id))},[id]);
+ useEffect(()=>{if(contact&&last){save(p=>p.seen[contact]===last.createdAt?p:{...p,seen:{...p.seen,[contact]:last.createdAt}})}},[contact,last?.createdAt]);
+ useEffect(()=>{const el=list.current;if(el)el.scrollTop=el.scrollHeight},[contact,last?.id]);
+ const matches=(p:SquadPerson)=>[p.name,p.department,p.designation].join(' ').toLowerCase().includes(query.toLowerCase().trim());
+ const ordered=people.filter(p=>matches(p)&&(showAll||query||byPerson.has(p.id))&&(showArchived===prefs.archived.includes(p.id))).sort((a,b)=>Number(prefs.pinned.includes(b.id))-Number(prefs.pinned.includes(a.id))||(byPerson.get(b.id)?.at(-1)?.createdAt||'').localeCompare(byPerson.get(a.id)?.at(-1)?.createdAt||'')||a.name.localeCompare(b.name));
+ const toggle=(key:'pinned'|'archived',personId:string)=>{save(p=>({...p,[key]:p[key].includes(personId)?p[key].filter(x=>x!==personId):[...p[key],personId]}));setMenu('')};
+ const open=(personId:string)=>{if(Date.now()<suppressTap.current)return;setMenu('');setContact(personId);navigator.vibrate?.(8)};
+ const send=async(e:FormEvent)=>{e.preventDefault();if(text.trim()&&await act({action:'message',to:contact,text}))setText('')};
+ if(current)return <section className="squad-conversation">
+  <div className="squad-conversation-top"><button className="squad-icon-button" onClick={()=>setContact('')} aria-label="Back to conversations"><ArrowLeft size={23}/></button><Avatar person={current}/><div><h2>{current.name}</h2><small>{current.designation||current.department}</small></div><button className="squad-button" onClick={()=>void act({action:'block',to:contact})}>{data.blocked.includes(contact)?'Unblock':'Block'}</button></div>
+  <p className="squad-chat-notice"><ShieldAlert size={16}/> Preview messages are not end-to-end encrypted. {data.settings.secureConnectUrl&&<a href={data.settings.secureConnectUrl} target="_blank" rel="noreferrer">Open secure chat</a>}</p>
+  <div className="squad-messages" ref={list} aria-label="Messages">{!messages.length&&<p className="squad-muted squad-empty-chat">Start a conversation with {current.name.split(' ')[0]}.</p>}{messages.map(m=><div key={m.id} className={m.from===id?'mine':''}>{m.text}{m.from===id&&<button className="ml-2 text-xs underline" onClick={()=>{if(confirm('Remove this message?'))void act({action:'remove-message',id:m.id})}}>Remove</button>}<small>{stamp(m.createdAt)}</small></div>)}</div>
+  <form className="squad-inline squad-composer" onSubmit={send}><input className="squad-input" value={text} onChange={e=>setText(e.target.value)} placeholder={data.settings.chatEnabled?'Message':'Chat is disabled'} required maxLength={4000} disabled={!data.settings.chatEnabled||data.blocked.includes(contact)}/><button className="squad-primary" disabled={busy||!data.settings.chatEnabled||data.blocked.includes(contact)||!text.trim()} aria-label="Send message"><Send size={20}/></button></form>
+ </section>;
+ return <section className="squad-connect">
+  <div className="squad-connect-hero"><div className="squad-connect-search"><Search size={18}/><input ref={search} value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search teammates" aria-label="Search teammates"/></div><h2>Let’s stay<br/>connected.</h2>
+   <div className="squad-connect-people"><button className="squad-quick-person" onClick={()=>{setShowAll(true);setShowArchived(false);search.current?.focus()}}><span className="squad-connect-avatar squad-add-person"><Plus size={26}/></span><small>New chat</small></button>{people.filter(matches).slice(0,20).map(p=><button key={p.id} className="squad-quick-person" onClick={()=>open(p.id)}><Avatar person={p}/><small>{p.name.split(' ')[0]}</small></button>)}</div>
+  </div>
+  {data.settings.secureConnectUrl&&<a className="squad-secure-link" href={data.settings.secureConnectUrl} target="_blank" rel="noreferrer">Open secure conversations <ArrowUpRight size={18}/></a>}
+  <div className="squad-connect-list-title"><h3>{showArchived?'Archived':showAll||query?'Teammates':'Conversations'}</h3><button className="squad-button" aria-pressed={showArchived} onClick={()=>{setShowArchived(!showArchived);setShowAll(false)}}>{showArchived?'Chats':'Archived'}</button></div>
+  {!data.settings.chatEnabled&&<p className="squad-chat-notice"><ShieldAlert size={16}/> Chat preview is disabled by your administrator.</p>}
+  <div className="squad-chat-list">{ordered.map(p=>{const history=byPerson.get(p.id)||[],m=history.at(-1),unread=history.filter(x=>x.from===p.id&&x.createdAt>(prefs.seen[p.id]||'')).length;return <div className="squad-chat-row-wrap" key={p.id} onTouchStart={e=>{const t=e.touches[0];touch.current={id:p.id,x:t.clientX,y:t.clientY}}} onTouchEnd={e=>{const a=touch.current,t=e.changedTouches[0];touch.current=null;if(a?.id===p.id&&Math.abs(t.clientX-a.x)>50&&Math.abs(t.clientY-a.y)<32){setMenu(t.clientX<a.x?p.id:'');suppressTap.current=Date.now()+350; navigator.vibrate?.(8)}}} onTouchCancel={()=>{touch.current=null}}><button className="squad-chat-row" onClick={()=>open(p.id)}><Avatar person={p}/><div className="squad-chat-row-copy"><strong>{prefs.pinned.includes(p.id)&&<Pin size={12}/>} {p.name}</strong><p>{m?((m.from===id?'You: ':'')+m.text):p.designation||p.department||'Start a conversation'}</p></div><div className="squad-chat-row-meta"><time>{m?stamp(m.createdAt):''}</time>{unread>0&&<span>{unread>99?'99+':unread}</span>}</div></button><button className="squad-chat-more" aria-label={'Options for '+p.name} aria-expanded={menu===p.id} onClick={()=>setMenu(menu===p.id?'':p.id)}><MoreHorizontal size={19}/></button>{menu===p.id&&<div className="squad-chat-actions"><button onClick={()=>toggle('pinned',p.id)}><Pin size={15}/>{prefs.pinned.includes(p.id)?'Unpin':'Pin'}</button><button onClick={()=>toggle('archived',p.id)}>{prefs.archived.includes(p.id)?<ArchiveRestore size={15}/>:<Archive size={15}/>} {prefs.archived.includes(p.id)?'Restore':'Archive'}</button></div>}</div>})}
+   {!ordered.length&&<p className="squad-chat-empty">{showArchived?'No archived chats.':query?'No matching teammates.':'No conversations yet. Start a new chat above.'}</p>}
+  </div>
+ </section>;
+}
