@@ -1,3 +1,4 @@
+import {canManageEmployeePortal} from '../utils/rolePermissions';
 import {isPfEnabled} from '../utils/payrollDivision';
 import { applyAdvanceRecovery, rollbackAdvanceRecovery, recordManualRecovery } from '../utils/advanceRecovery';
 import {DepartmentsProvider} from './DepartmentsContext';
@@ -564,6 +565,7 @@ export function DashboardShell({
           set.add('squad-interns');
           set.add('squad-past');
         }
+        if (canManageEmployeePortal(permissions)) { set.add('squad-active'); set.add('squad-interns'); }
         if (hasPermission(permissions, 'squad.publishDrafts') || hasPermission(permissions, 'squad.invite')) {
           set.add('squad-drafts');
         }
@@ -3050,7 +3052,7 @@ export function DashboardShell({
                       initialType={directorySeedFilter.type}
                       onOpenProfile={(id) => setSelectedEmployeeId(id)}
                       onOpenInviteModal={() => {if(hasPermission(permissions,'squad.invite'))setInviteModalOpen(true);}}
-                      showPortalStatus={permissions===null}
+                      showPortalStatus={canManageEmployeePortal(permissions)}
                       canChangeStatus={hasPermission(permissions,'squad.exitInitiate')}
                       onStatusChange={payload=>{if(hasPermission(permissions,'squad.exitInitiate'))handleStatusChange(payload);else window.alert('Your role cannot change employment status.');}}
                       onDeleteEmployee={permissions!==null?undefined:handleDeleteEmployee}

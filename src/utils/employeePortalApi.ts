@@ -17,6 +17,6 @@ const normalize=(d:PortalData):PortalData=>({...d,employee:{...blankEmployee(),.
 export const getEmployeeWorkspace=async(signal?:AbortSignal)=>normalize(await api<PortalData>('/api/employee/workspace','GET',undefined,signal));
 export const mutateEmployeeWorkspace=async(body:unknown)=>normalize(await api<PortalData>('/api/employee/workspace','POST',body));
 export const getEmployeeAccount=(id:string)=>api<{account:Account|null}>('/api/employee-accounts/'+encodeURIComponent(id),'GET',undefined,AbortSignal.timeout(15000));
-export const saveEmployeeAccount=(id:string,body:Account&{password:string})=>api<{account:Account}>('/api/employee-accounts/'+encodeURIComponent(id),'PUT',body);
+export const saveEmployeeAccount=(id:string,body:Account&{password:string;action?:'create'|'edit'|'reset'|'toggle'})=>api<{account:Account}>('/api/employee-accounts/'+encodeURIComponent(id),'PUT',body);
 
 export const listEmployeeAccounts=()=>api<{accounts:(Account&{employeeId:string})[]}>('/api/employee-accounts','GET',undefined,AbortSignal.timeout(15000));

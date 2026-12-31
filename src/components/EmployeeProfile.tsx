@@ -1,3 +1,4 @@
+import {canManageEmployeePortal} from '../utils/rolePermissions';
 import {NumberInput} from './NumberInput';
 import type {PayrollPolicy} from '../utils/payrollDivision';
 import {useDepartmentSelection} from './DepartmentsContext';
@@ -833,7 +834,7 @@ export function EmployeeProfile({
           </div>
 
           {onRestore&&['Exit In Progress','Resigned','Terminated'].includes(employee.status)&&<button type="button" onClick={onRestore} className="mt-4 rounded-full border px-4 py-2 text-sm font-medium text-[#0b57d0]">Restore to Active Squad</button>}
-          {employee.status === 'Active' && !permissions && <EmployeePortalAccountPanel key={employee.id} employeeId={employee.id} squadId={employee.squadId}/>}
+          {employee.status === 'Active' && canManageEmployeePortal(permissions) && <EmployeePortalAccountPanel key={employee.id} employeeId={employee.id} squadId={employee.squadId} permissions={permissions ?? null}/>}
         </div>
       </section>
 

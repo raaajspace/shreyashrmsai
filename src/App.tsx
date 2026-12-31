@@ -15,6 +15,7 @@ import {getEmployeeSession,signOutEmployee,type EmployeeSession} from './utils/e
 export type { ActiveSession } from './utils/authApi';
 
 export default function App() {
+  const employeeMode = /^\/employee\/?$/.test(window.location.pathname);
   const [session, setSession] = useState<ActiveSession | EmployeeSession | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
 
@@ -25,7 +26,7 @@ export default function App() {
       window.sessionStorage.removeItem('shreyas_hrms_session_v2');
       window.sessionStorage.removeItem('shreyas_hrms_user');
     } catch { /* storage unavailable */ }
-    (window.location.pathname==='/employee'?getEmployeeSession(controller.signal):getAdminSession(controller.signal).then<ActiveSession|EmployeeSession|null>(s=>s||getEmployeeSession(controller.signal)))
+    (employeeMode ? getEmployeeSession(controller.signal) : getAdminSession(controller.signal))
       .then(value => { if (!controller.signal.aborted) setSession(value); })
       .catch(() => { if (!controller.signal.aborted) setSession(null); })
       .finally(() => { if (!controller.signal.aborted) setCheckingSession(false); });
@@ -69,7 +70,7 @@ export default function App() {
         {session ? (
           session.kind==='employee'?<EmployeePortal key={session.employeeId} employeeId={session.employeeId} onSignOut={handleSignOut}/>:<ScopedDashboard key={"hosted-"+session.username} session={session} onSignOut={handleSignOut}/>
         ) : (
-          <LoginScreen key="login" onSuccess={setSession} />
+          <LoginScreen key="login" employeeMode={employeeMode} onSuccess={setSession} />
         )}
       </AnimatePresence>
     </MotionConfig>
