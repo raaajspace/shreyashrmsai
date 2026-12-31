@@ -98,8 +98,8 @@ export function SquadDirectory({
     const reload=async()=>{if(loading)return;loading=true;try{const result=await listEmployeeAccounts();if(active)setAccounts(new Map(result.accounts.map(a=>[a.employeeId,a])));}catch{if(active)setAccounts(null);}finally{loading=false;}};
     const refresh=()=>{if(document.visibilityState==='visible')void reload();};
     void reload();const timer=window.setInterval(refresh,15000);
-    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
-    return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};
+    window.addEventListener('focus',refresh);window.addEventListener('employee-accounts-changed',refresh);document.addEventListener('visibilitychange',refresh);
+    return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('employee-accounts-changed',refresh);document.removeEventListener('visibilitychange',refresh);};
   },[showPortalStatus,mode]);
   const portalBadge=(emp:Employee)=>{
     if(!showPortalStatus||emp.status!=='Active'||!accounts)return null;

@@ -1,6 +1,8 @@
 import express,{type Express,type Request,type Response} from 'express';
 import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
 import type {EmployeeAccounts,EmployeeAccount} from './employeeAccounts.ts';
+import {canManageEmployeePortal} from '../src/utils/rolePermissions.ts';
+import type {PermissionKey} from '../src/types/employee.ts';
 import type {createMysqlStore} from './mysqlStore.ts';
 type Store=ReturnType<typeof createMysqlStore>;
 type Data=Record<string,any>;
@@ -21,6 +23,12 @@ const image=(x:unknown)=>typeof x==='string'&&x.length<=2800000&&/^data:image\/(
 const ownRecord=(r:Data)=>pick(r,['id','employeeId','squadId','employeeName','entity','department','requestType','targetTeam','subject','message','status','currentBankDetails','requestedBankDetails','leaveType','leaveFromDate','leaveToDate','leaveDays','type','amount','description','eventName','expenseDateTime','approvedBy','bills','createdAt','updatedAt','reviewRemarks','reviewedAt']);
 export function employeeView(data:Data,emp:Data){
  const employee=pick(emp,['id','squadId','entity','department','designation','employmentType','status','dpColor','dpDataUrl','firstName','lastName','nickname','email','companyEmail','phone','currentAddress','emergencyContactName','emergencyPhone','bloodGroup','joiningDate',...bankKeys,'documents','assets']);
+ // Only the authenticated employee's explicitly supported insurance fields are exposed.
+ const insurance=emp.insurance;
+ if(insurance&&typeof insurance==='object'&&!Array.isArray(insurance)){
+   employee.insurance=pick(insurance,['provider','policyNumber','memberId','planType','sumInsured','validFrom','validTill','tpaContact','insuredName','age','gender','supportEmail','cardFileName','cardMimeType','cardUploadedAt']);
+   if(typeof insurance.cardDataUrl==='string'&&/^data:(?:application\/pdf|image\/(?:jpeg|png|webp|gif));base64,[A-Za-z0-9+/]+={0,2}$/.test(insurance.cardDataUrl))employee.insurance.cardDataUrl=insurance.cardDataUrl;
+ }
  employee.payslips=arr(emp.payslips).filter(p=>p.status!=='Reversed'&&p.status!=='Draft');
  const entities=arr(data.entities).filter(e=>e.name===emp.entity).map(e=>pick(e,['id','name','legalName','logoDataUrl','address']));
  return {employee,entities,employeeRequests:arr(data.employeeRequests).filter(r=>r.employeeId===emp.id).map(ownRecord),reimbursements:arr(data.reimbursements).filter(r=>r.employeeId===emp.id).map(ownRecord)};
@@ -134,8 +142,9 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
  });
 }
 export function installEmployeeProvisioning(app:Express,store:Store,accounts:EmployeeAccounts|null){
- // Provisioning can impersonate an employee and reveal their payroll, so reserve it for the owner.
- const guard=(res:Response)=>res.locals.adminIdentity?.permissions===null;
+ // Explicitly delegated account permissions are sensitive; read status only, never credential hashes.
+ const guard=(res:Response)=>canManageEmployeePortal(res.locals.adminIdentity?.permissions);
+ const can=(res:Response,p:PermissionKey)=>res.locals.adminIdentity?.permissions===null||res.locals.adminIdentity?.permissions?.includes(p)===true;
  app.get('/api/employee-accounts',async(req,res)=>{
    if(!guard(res)){res.status(403).json({error:'Permission required.'});return;}
    try{
@@ -158,6 +167,24 @@ export function installEmployeeProvisioning(app:Express,store:Store,accounts:Emp
      if(!e){res.status(404).json({error:'This employee must be active before enabling portal access.'});return;}
      const old=await accounts.forEmployee(e.id),username=typeof req.body?.username==='string'?req.body.username.trim().toLowerCase():'',password=req.body?.password??'',enabled=req.body?.enabled;
      if(!USER.test(username)||typeof enabled!=='boolean'||typeof password!=='string'||(!old||password)&& (password.length<4||password.length>128)){res.status(400).json({error:'Use a unique username and a password of 4–128 characters for new accounts or resets.'});return;}
+     const effectiveEnabled=!!old?.enabled&&old.revision!==e.portalBlockedRevision;
+     // Explicit operations prevent a stale editor from turning a create/reset into another account change.
+     const action=req.body?.action;
+     if(action!==undefined){
+       const matches=action==='create'?!old:
+         action==='edit'?!!old&&!password&&enabled===effectiveEnabled:
+         action==='reset'?!!old&&!!password&&username===old.username&&enabled===effectiveEnabled:
+         action==='toggle'?!!old&&!password&&username===old.username:false;
+       if(!matches){res.status(409).json({error:'Account state changed. Refresh and retry.'});return;}
+     }
+     const denied=!old ? !can(res,'employeePortal.configure') :
+       (username!==old.username&&!can(res,'employeePortal.editUsername')) ||
+       (!!password&&!can(res,'employeePortal.resetPassword')) ||
+       (enabled!==effectiveEnabled&&!can(res,'employeePortal.toggleAccess'));
+     if(denied){res.status(403).json({error:'Your role does not allow this account change.'});return;}
+     if(old&&username===old.username&&!password&&enabled===effectiveEnabled){
+       res.json({account:{username:old.username,enabled:effectiveEnabled}});return;
+     }
      const salt=password?token():old!.salt,h=password?(await hash(password,Buffer.from(salt,'hex'))).toString('hex'):old!.hash;
      const account={employeeId:e.id,username,salt,hash:h,enabled,revision:token()};
      if(!await accounts.save(account,old?.revision??null)){res.status(409).json({error:'Username already in use or account changed. Reload and retry.'});return;}

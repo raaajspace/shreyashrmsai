@@ -3,7 +3,7 @@ import {resolveDepartments,validateDepartmentUpdate,renameAssignedDepartments,re
 // Shared policy: only explicit fields and modules cross the scoped workspace API.
 // Never spread a full employee or workspace into a restricted response.
 import type { Employee, PermissionKey } from '../types/employee.ts';
-import { canBulkImport } from './rolePermissions.ts';
+import { canBulkImport, EMPLOYEE_PORTAL_PERMISSIONS } from './rolePermissions.ts';
 
 export type JsonRecord = Record<string, any>;
 export type ScopePatch = { modules: JsonRecord; employees: { id: string; fields: JsonRecord; create?: boolean }[]; deletedDraftIds: string[] };
@@ -20,7 +20,7 @@ const EXIT = 'exitTargetStatus exitDecisionDate exitDate exitReason exitNotes ex
 const OFFER = 'sourceInviteToken offerLetterFileName offerLetterDataUrl'.split(' ');
 const DRAFT = ['squad.invite','squad.publishDrafts'] as PermissionKey[];
 const DRAFT_INTAKE=['email','phone','altPhone','whatsapp','qualification','previousCompany'];
-const DIRECTORY = ['contacts.manage','settings.departments','galaxy.view','squad.view','squad.edit','squad.export',...DRAFT,'squad.exitInitiate','specialDays.view','payroll.view','payroll.configureSalary','payroll.manageAdvances','payroll.generate','formalities.entry','formalities.exit','letters.manage','insurances.manage','assets.manage','mediaManager.view','reimbursements.manage','requests.manage','contentWriter.use','profile.viewPersonal','profile.editPersonal','profile.documents','profile.assets','profile.revisions','profile.notes'] as PermissionKey[];
+const DIRECTORY = [...EMPLOYEE_PORTAL_PERMISSIONS,'contacts.manage','settings.departments','galaxy.view','squad.view','squad.edit','squad.export',...DRAFT,'squad.exitInitiate','specialDays.view','payroll.view','payroll.configureSalary','payroll.manageAdvances','payroll.generate','formalities.entry','formalities.exit','letters.manage','insurances.manage','assets.manage','mediaManager.view','reimbursements.manage','requests.manage','contentWriter.use','profile.viewPersonal','profile.editPersonal','profile.documents','profile.assets','profile.revisions','profile.notes'] as PermissionKey[];
 const hasDraft = (p: PermissionKey[]) => has(p,...DRAFT);
 const canSeeEmployee = (p: PermissionKey[], e: JsonRecord) => has(p,...DIRECTORY) && (e.status !== 'Draft' || hasDraft(p));
 const canReadPersonal = (p: PermissionKey[]) => has(p,'profile.viewPersonal','profile.editPersonal');

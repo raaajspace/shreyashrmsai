@@ -44,6 +44,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
     ],
   },
   {
+    id: 'employee-portal',
+    label: 'Employee Portal Access',
+    items: [
+      { key: 'employeePortal.configure', label: 'Configure Employee Login', description: 'Create login credentials for active employees' },
+      { key: 'employeePortal.editUsername', label: 'Edit Employee Username', description: 'Change an existing employee portal username' },
+      { key: 'employeePortal.resetPassword', label: 'Reset Employee Password', description: 'Set a new password; grants sensitive access to employee accounts' },
+      { key: 'employeePortal.toggleAccess', label: 'Enable / Disable Portal Access', description: 'Allow or block employee sign-in' },
+    ],
+  },
+  {
     id: 'profile',
     label: 'Employee Profile Modules',
     items: [
