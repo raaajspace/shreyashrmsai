@@ -95,10 +95,12 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
   const employees=[data.employee],entities=data.entities,reimbursements=data.reimbursements,requests=data.employeeRequests;
   const [tab, setTab] = useState<PortalTab>('home');
   const squad=useSquad(employeeId);
-  const unread=useAnnouncementBadge(employeeId,squad.data?.announcements,tab==='notifications');
+  const unread=(squad.data?.notifications||squad.data?.announcements||[]).filter(n=>!n.read).length;
+  const [destination,setDestination]=useState('');
   const [contact,setContact]=useState('');
-  const goTab=(value:PortalTab)=>{if(value!==tab){history.pushState({squadTab:value},'',location.pathname);setTab(value);window.scrollTo({top:0,behavior:'instant'});}};
+  const goTab=(value:PortalTab)=>{setDestination('');if(value!==tab){history.pushState({squadTab:value},'',location.pathname);setTab(value);window.scrollTo({top:0,behavior:'instant'});}};
   useEffect(()=>{const pop=(e:PopStateEvent)=>{setTab(e.state?.squadTab||'home');window.scrollTo(0,0)};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[]);
+  useEffect(()=>{if(!destination)return;const t=setTimeout(()=>{const node=document.getElementById('squad-target-'+destination);node?.scrollIntoView({block:'center',behavior:'smooth'});node?.focus({preventScroll:true});},100);return()=>clearTimeout(t)},[destination,tab]);
   const [toast, setToast] = useState('');
   const [previewPayslip, setPreviewPayslip] = useState<PayslipRecord | null>(null);
 
@@ -412,16 +414,19 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
     <div className="squad-shell min-h-screen">
       <SquadHeader tab={tab} select={goTab} links={tabs} onSignOut={onSignOut} unread={unread}/>
 
-      <main className="squad-main mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-6">
+      <main className={'squad-main mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-6'+(tab==='home'?' squad-home-main':'')}>
         {tab==='home'&&<section className="squad-hero print:hidden" aria-label="Your profile">
-          <div className="squad-hero-halo" aria-hidden="true"/>
           <div className="squad-hero-image">{isSafeImageOrDocUrl(employee.dpDataUrl)?<img src={employee.dpDataUrl} alt={getFullName(employee)} fetchPriority="high" decoding="async" className="h-full w-full object-cover"/>:<div className="squad-hero-initials">{initials}</div>}</div>
           <div className="squad-hero-fade" aria-hidden="true"/>
           <label title="Update Profile Photo" className="squad-camera"><Camera size={20}/><input aria-label="Update profile photo" type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoUpload} className="sr-only"/></label>
           <div className="squad-hero-copy"><h1>Hola, {employee.firstName}!</h1><p>{[employee.designation,employee.department].filter(Boolean).join(' · ')}</p></div>
         </section>}
-        {tab==='home'&&<div className="squad-metrics print:hidden">{[{label:'Payslips',n:myPayslips.length,id:'payslips'},{label:'Pending claims',n:myReimbursements.filter(r=>r.status==='Pending').length,id:'reimbursements'},{label:'Open requests',n:myRequests.filter(r=>r.status==='Pending').length,id:'requests'}].map(x=><button key={x.id} onClick={()=>goTab(x.id as PortalTab)}><b>{x.n}</b><span>{x.label}</span></button>)}</div>}
-        {(['home','directory','connect','feed','life','notifications'] as string[]).includes(tab)?<SquadExperience tab={tab as ExperienceTab} id={employeeId} state={squad} select={goTab} contact={contact} setContact={setContact}/>:<div className="squad-page-title print:hidden"><h2>{tabs.find(x=>x.id===tab)?.label}</h2></div>}
+        {(['home','directory','connect','feed','life','notifications'] as string[]).includes(tab)?<SquadExperience tab={tab as ExperienceTab} id={employeeId} state={squad} select={goTab} contact={contact} setContact={setContact} destination={destination} openNotification={async n=>{
+          if(!n.read&&squad.data?.notifications&&!await squad.act({action:'notification-read',id:n.id}))return;
+          if(n.route==='announcement'||!n.route){if(n.link)window.open(n.link,'_blank','noopener,noreferrer');else{goTab('home');setDestination(n.targetId||n.id);}return;}
+          const allowed=['home','directory','connect','feed','life','profile','documents','payslips','insurance','bank','reimbursements','leave','requests'];
+          if(allowed.includes(n.route)){goTab(n.route as PortalTab);setDestination(n.targetId||'');if(n.route==='connect')setContact(n.targetId);}
+        }}/>:<div className="squad-page-title print:hidden"><h2>{tabs.find(x=>x.id===tab)?.label}</h2></div>}
         <SquadNav tab={tab} select={goTab}/>
         <SquadPopups data={squad.data} id={employeeId}/>
         {/* TAB 1: Profile */}
@@ -565,7 +570,7 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
               <div className="mt-4 divide-y divide-[#f0f2f5]">
                 {myPayslips.map((ps) => (
                   <div
-                    key={ps.id}
+                    key={ps.id} id={"squad-target-"+ps.id} tabIndex={-1}
                     className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div>
@@ -735,7 +740,7 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
                   <ul className="mt-2 space-y-2">
                     {myBankRequests.map((r) => (
                       <li
-                        key={r.id}
+                        key={r.id} id={"squad-target-"+r.id} tabIndex={-1}
                         className="rounded-xl border border-black/10 p-3 text-[12.5px]"
                       >
                         <div className="flex items-center justify-between gap-2">
@@ -816,7 +821,7 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
               <div className="space-y-3">
                 {visibleReimbursements.map((r) => (
                   <div
-                    key={r.id}
+                    key={r.id} id={"squad-target-"+r.id} tabIndex={-1}
                     className="flex flex-col gap-3 rounded-2xl border border-black/10 p-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0 space-y-1">
@@ -950,7 +955,7 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
               ) : (
                 <div className="space-y-2.5">
                   {myLeaveRequests.map((lr) => (
-                    <div key={lr.id} className="rounded-xl border border-black/10 p-3.5 text-[13px]">
+                    <div key={lr.id} id={"squad-target-"+lr.id} tabIndex={-1} className="rounded-xl border border-black/10 p-3.5 text-[13px]">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-black">{lr.leaveType}</span>
                         <span
@@ -1052,7 +1057,7 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
               ) : (
                 <div className="space-y-2.5">
                   {myGeneralRequests.map((gr) => (
-                    <div key={gr.id} className="rounded-xl border border-black/10 p-3.5 text-[13px]">
+                    <div key={gr.id} id={"squad-target-"+gr.id} tabIndex={-1} className="rounded-xl border border-black/10 p-3.5 text-[13px]">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-semibold text-black">{gr.subject}</span>
                         <span

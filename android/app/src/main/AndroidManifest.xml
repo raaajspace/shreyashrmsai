@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.shreyasgroup.squad" android:versionCode="5" android:versionName="3.0-native-test">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.shreyasgroup.squad" android:versionCode="6" android:versionName="3.1-compose-test">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Uses the system camera intent and document picker; no broad storage permission. -->

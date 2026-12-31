@@ -1,0 +1,38 @@
+name: Shreyas Squad Android test build
+on:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'src/assets/logos/shreyas_squad_logo.png'
+      - '.github/workflows/squad-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build Compose test APK
+        working-directory: android
+        run: gradle --no-daemon :app:assembleStandaloneDebug
+      - name: Verify signature and package
+        run: |
+          APK=android/app/build/outputs/apk/standalone/debug/app-standalone-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | head -n 3
+          cp "$APK" Shreyas-Squad-3.1-Compose-Test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shreyas-Squad-3.1-Compose-Test
+          path: Shreyas-Squad-3.1-Compose-Test.apk

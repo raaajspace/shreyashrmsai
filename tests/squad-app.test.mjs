@@ -30,6 +30,15 @@ test('separate app store enforces employee identity, admin permission, targeting
   assert.equal((await req(adm,{action:'announcement',kind:'popup',target:'company',value:'B',title:'Test banner'},null,true)).status,200);
   assert.equal((await (await req(emp,undefined,'a')).json()).announcements.length,0);
   assert.equal((await (await req(emp,undefined,'b')).json()).announcements.length,1);
+  const notice=(await(await req(emp,undefined,'b')).json()).notifications[0];
+  assert.equal(notice.read,false);assert.equal(notice.route,'announcement');
+  assert.equal((await req(emp,{action:'notification-read',id:notice.id},'a')).status,400);
+  assert.equal((await req(emp,{action:'notification-read',id:notice.id},'b')).status,200);
+  assert.equal((await(await req(emp,undefined,'b')).json()).notifications[0].read,true);
+  assert.equal((await(await req(emp,undefined,'c')).json()).notifications[0].read,false);
+  assert.equal((await req(emp,{action:'follow',id:'b'},'a')).status,200);
+  assert.deepEqual((await(await req(emp,undefined,'a')).json()).following,['b']);
+
   assert.equal((await req(emp,{action:'post',text:'Hello',authorId:'b'},'a')).status,200);
   const feed=await (await req(emp,undefined,'b')).json(),post=feed.posts[0];assert.equal(post.authorId,'a');
   assert.equal((await req(emp,{action:'delete',id:post.id},'b')).status,400);

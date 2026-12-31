@@ -1,6 +1,6 @@
 import {API_HEADERS,readApiJson} from './authApi';
 export type SquadPerson={id:string;name:string;designation:string;department:string;company:string;photo:string;email:string;whatsapp:string;birthday:boolean;anniversary:boolean;joined:string};
-export type SquadState={people:SquadPerson[];announcements:any[];settings:any;posts:any[];messages:any[];requests:any[];blocked:string[];donor?:any;recommendations?:any[];favorites?:string[]};
+export type SquadState={people:SquadPerson[];notifications?:any[];following?:string[];followers?:string[];announcements:any[];settings:any;posts:any[];messages:any[];requests:any[];blocked:string[];donor?:any;recommendations?:any[];favorites?:string[]};
 export async function squadApi<T=SquadState>(body?:unknown,admin=false):Promise<T>{
  const res=await fetch(admin?'/api/squad-admin':'/api/employee/squad',{credentials:'same-origin',cache:'no-store',headers:API_HEADERS,...body===undefined?{}:{method:'POST',body:JSON.stringify(body)}});
  const data=await readApiJson<T&{error?:string}>(res);if(!res.ok)throw Error(data.error||'Unable to connect.');return data;
