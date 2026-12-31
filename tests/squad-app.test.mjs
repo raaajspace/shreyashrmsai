@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import {once} from 'node:events';
 import {verifyMedia} from '../server/squadMedia.ts';
-import {privateConnectUrl,pushCredentials,discoverPlaces} from '../server/squadIntegrations.ts';
+import {pushCredentials} from '../server/squadIntegrations.ts';
 import {directory,installSquadEmployee,installSquadAdmin} from '../server/squadApp.ts';
 
 const fixture={employees:[{id:'a',status:'Active',firstName:'Alpha',entity:'A',department:'Production',companyEmail:'a@example.test',whatsapp:'919999999999',email:'private@example.test',accountNumber:'secret',dob:'1990-12-31'},{id:'b',status:'Active',firstName:'Beta',entity:'B',department:'Creative'},{id:'c',status:'Active',firstName:'Gamma',entity:'B'},{id:'x',status:'Resigned',firstName:'Former'}]};
@@ -14,8 +14,10 @@ test('employee directory is a safe, active-only projection',()=>{
  for(const key of ['dob','accountNumber','salaryConfig','phone','password'])assert.ok(!(key in people[0]));
  assert.ok(!JSON.stringify(people).includes('private@example.test'));
 });
-test('separate app store enforces employee identity, admin permission, targeting and private message visibility',async()=>{
- const original=structuredClone(fixture);let row=null;
+test('separate app store enforces employee identity, admin permission, targeting and retired feature privacy',async()=>{
+ const original=structuredClone(fixture);
+ const retired={messages:[{id:'old-msg',from:'a',to:'b',text:'private legacy chat',createdAt:'2026-12-30'}],requests:[{id:'old-request',kind:'Blood donation',authorId:'a',text:'private legacy request'}],donors:{a:{group:'O+',available:true,share:true}},recommendations:[{id:'old-rec',title:'Legacy recommendation'}],favorites:{a:['old-rec']}};
+ let row={updatedAt:'1',snapshot:{workspaceKey:'qa',data:{...structuredClone(retired),settings:{chatEnabled:true}}}};
  const store={read:async()=>row?structuredClone(row):null,writeIfCurrent:async(serialized,expected)=>{if(expected!==(row?.updatedAt??null))return null;row={snapshot:JSON.parse(serialized),updatedAt:String(Number(row?.updatedAt||0)+1)};return row.updatedAt;}};
  const app=express();
  installSquadEmployee(app,store,'qa',async(req)=>{const e=fixture.employees.find(e=>e.id===req.get('x-test-employee')&&e.status==='Active');return e?{e,data:fixture}:null;});
@@ -56,40 +58,24 @@ test('separate app store enforces employee identity, admin permission, targeting
   const reposted=await(await req(emp,{action:'repost',id:post.id,text:'Sharing'},'b')).json();
   assert.equal(reposted.posts.find(p=>p.repostOf===post.id).repost.id,post.id);
 
-  assert.equal((await req(emp,{action:'message',to:'b',text:'hello'},'a')).status,400);
-  assert.equal((await req(adm,{action:'settings',chatEnabled:true},null,true)).status,200);
-  assert.equal((await req(emp,{action:'message',to:'b',text:'hello'},'a')).status,200);
-  assert.equal((await(await req(emp,undefined,'c')).json()).messages.length,0);
-  const initialChat=await(await req(emp,undefined,'b')).json();
-  assert.equal(initialChat.messages.length,1);
-  const messageId=initialChat.messages[0].id;
-  assert.equal((await req(emp,{action:'message-edit',id:messageId,text:'forged'},'b')).status,400);
-  assert.equal((await req(emp,{action:'message-edit',id:messageId,text:'edited'},'a')).status,200);
-  const reply=await(await req(emp,{action:'message',to:'a',text:'reply',replyTo:messageId},'b')).json();
-  assert.equal(reply.messages.at(-1).replyTo,messageId);
-  assert.equal((await req(emp,{action:'message',to:'a',text:'forged reply',replyTo:messageId},'c')).status,400);
-  assert.equal((await req(emp,{action:'message-read',from:'a',ids:[messageId]},'c')).status,200);
-  assert.equal((await(await req(emp,undefined,'a')).json()).messages[0].readAt,undefined);
-  const read=await(await req(emp,{action:'message-read',from:'a',ids:[messageId]},'b')).json();
-  assert.ok(read.messages[0].readAt);
-  assert.ok(read.notifications.find(n=>n.id==='msg:'+messageId).read);
-  assert.equal((await(await req(emp,undefined,'c')).json()).messages.length,0);
-  assert.equal((await req(emp,{action:'block',to:'a'},'b')).status,200);
-  assert.equal((await req(emp,{action:'message',to:'b',text:'blocked'},'a')).status,400);
-  assert.equal((await(await req(emp,undefined,'a')).json()).messages.length,0);
-  assert.equal((await req(emp,{action:'request',kind:'Blood donation',title:'Donor request',text:'Please contact hospital'},'b')).status,200);
-  assert.equal((await req(emp,{action:'request',kind:'Invalid',title:'x',text:'y'},'a')).status,400);
-  assert.equal((await req(emp,{action:'donor',group:'O+',optIn:true,available:true,share:true},'a')).status,200);
-  const donation=await(await req(emp,{action:'request',kind:'Blood donation',title:'Test donation',text:'Contact hospital',bloodGroup:'O+'},'b')).json();
-  assert.deepEqual(donation.requests[0].matches,['a']);
-  assert.equal((await(await req(emp,undefined,'c')).json()).requests[0].matches,undefined);
-  const poll=await(await req(emp,{action:'request',kind:'Food poll',title:'Lunch',text:'Choose',options:['Dosa','Rice']},'a')).json();
-  assert.equal((await req(emp,{action:'vote',id:poll.requests[0].id,option:'Invalid'},'b')).status,400);
-  const vote=await(await req(emp,{action:'vote',id:poll.requests[0].id,option:'Dosa'},'b')).json();
-  assert.deepEqual(vote.requests[0].votes,[{option:'Dosa',count:1},{option:'Rice',count:0}]);
-  assert.equal((await req(emp,{action:'reaction',id:post.id,emoji:'🎉'},'b')).status,400);
-  assert.equal((await req(emp,{action:'block',to:'a'},'b')).status,200);
+  // All old chat and community actions fail before touching storage.
+  const beforeRetired=structuredClone(row);
+  for(const action of ['message','message-edit','message-read','remove-message','block','donor','favorite','vote','request','respond','close']){
+   assert.equal((await req(emp,{action,id:'old-msg',to:'b',text:'test'},'a')).status,410,action);
+  }
+  for(const action of ['recommendation','toggle-recommendation'])assert.equal((await req(adm,{action,id:'old-rec'},null,true)).status,410);
+  assert.equal((await req('/api/employee/squad-discover?category=restaurants&area=Hyderabad',undefined,'a')).status,410);
+  assert.deepEqual(row,beforeRetired);
+  const retiredView=await(await req(emp,undefined,'b')).json();
+  for(const key of Object.keys(retired))assert.equal(retiredView[key],undefined,key);
+  assert.ok(!retiredView.notifications.some(n=>n.id==='msg:old-msg'));
+  assert.equal(retiredView.settings.chatEnabled,undefined);
+  const adminView=await(await req(adm,undefined,null,true)).json();
+  assert.equal(adminView.settings.chatEnabled,undefined);assert.equal(adminView.recommendations,undefined);
+  await req(adm,{action:'settings',chatEnabled:false,posting:true},null,true);
+  assert.equal(row.snapshot.data.settings.chatEnabled,true);
   assert.equal((await req(emp,{action:'reaction',id:post.id,emoji:'🎉'},'b')).status,200);
+  for(const [key,value] of Object.entries(retired))assert.deepEqual(row.snapshot.data[key],value);
   assert.deepEqual((await(await req(emp,undefined,'a')).json()).posts.find(p=>p.id===post.id).reactions,{'🎉':1});
   assert.deepEqual(fixture,original);assert.equal(row.snapshot.workspaceKey,'qa');
  }finally{listener.close();await once(listener,'close');}
@@ -99,9 +85,5 @@ test('media and optional provider configuration fail closed',async()=>{
  assert.ok(verifyMedia(Buffer.from([137,80,78,71,13,10,26,10,0,0,0,0]),'image/png'));
  assert.ok(!verifyMedia(Buffer.from('<html>unsafe</html>'),'image/png'));
  assert.ok(!verifyMedia(Buffer.alloc(12),'text/html'));
- assert.equal(privateConnectUrl('http://example.test'),'');
- assert.equal(privateConnectUrl('https://app.element.io/'),'');
- assert.equal(privateConnectUrl('https://connect.example.test/'),'https://connect.example.test/');
  assert.equal(pushCredentials('{}'),null);
- await assert.rejects(discoverPlaces('restaurants','Hyderabad',fetch,''));
 });

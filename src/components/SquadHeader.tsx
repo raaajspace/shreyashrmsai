@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import {Bell,Menu,X,LogOut,Compass,type LucideIcon} from 'lucide-react';
+import {Bell,Menu,X,LogOut,type LucideIcon} from 'lucide-react';
 import {BrandMark} from './BrandMark';
 
 type Link = {id:string;label:string;icon:LucideIcon};
@@ -21,7 +21,7 @@ export function SquadHeader({tab,select,links,onSignOut,unread}:Props){
   </div>
   <dialog ref={dialog} className="squad-header-menu" aria-labelledby="squad-menu-title" onClose={()=>{setOpen(false);trigger.current?.focus()}} onClick={e=>{if(e.target===e.currentTarget)close()}}>
    <div className="squad-header-menu-content"><div className="squad-header-menu-top"><h2 id="squad-menu-title">Menu</h2><button autoFocus className="squad-icon-button" aria-label="Close menu" onClick={close}><X size={22}/></button></div>
-    <nav aria-label="Employee modules">{[{id:'life',label:'Squad Life',icon:Compass},...links].map(({id,label,icon:Icon})=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>choose(id)}><Icon size={21}/><span>{label}</span></button>)}</nav>
+    <nav aria-label="Employee modules">{links.map(({id,label,icon:Icon})=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>choose(id)}><Icon size={21}/><span>{label}</span></button>)}</nav>
     <button className="squad-signout" onClick={()=>{close();onSignOut()}}><LogOut size={21}/> Sign out</button>
    </div>
   </dialog>
