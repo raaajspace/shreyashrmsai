@@ -1,3 +1,6 @@
+import {OptionalTdsField} from './OptionalTdsField';
+import {NumberInput} from './NumberInput';
+import {isPfEnabled} from '../utils/payrollDivision';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -49,6 +52,7 @@ interface FnFDraft {
   noticePayAdjustment: number; // positive = payout, negative = recovery
   deductOutstandingAdvance: boolean;
   assetRecovery: number;
+  tds?: number;
   otherDeduction: number;
   otherDeductionLabel: string;
   notes: string;
@@ -209,9 +213,9 @@ export function FinalSettlementTab({
       });
     }
 
-    const empPf = elig.eligible ? activeEmp.salaryConfig.employeePf || 0 : 0;
-    const emprPf = elig.eligible ? activeEmp.salaryConfig.employerPf || 0 : 0;
-    const tds = elig.eligible ? activeEmp.salaryConfig.tds || 0 : 0;
+    const empPf = elig.eligible && isPfEnabled(activeEmp.salaryConfig) ? activeEmp.salaryConfig.employeePf || 0 : 0;
+    const emprPf = elig.eligible && isPfEnabled(activeEmp.salaryConfig) ? activeEmp.salaryConfig.employerPf || 0 : 0;
+    const tds = Math.max(0,draft.tds??(elig.eligible ? activeEmp.salaryConfig.tds || 0 : 0));
     const pt = elig.eligible ? activeEmp.salaryConfig.pt || 0 : 0;
 
     const earnedBase = elig.eligible ? baseMonthly : 0;
@@ -485,8 +489,7 @@ export function FinalSettlementTab({
               <label className="text-[12px] font-medium text-[#5f6368]">
                 Leave Encashment (Days)
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 max={90}
                 value={draft.leaveEncashmentDays}
@@ -501,8 +504,7 @@ export function FinalSettlementTab({
               <label className="text-[12px] font-medium text-[#5f6368]">
                 Gratuity / Bonus Payout (₹)
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 value={draft.bonusOrGratuity}
                 onChange={(e) =>
@@ -516,8 +518,7 @@ export function FinalSettlementTab({
               <label className="text-[12px] font-medium text-[#5f6368]">
                 Notice Pay (+ Payout / − Recovery ₹)
               </label>
-              <input
-                type="number"
+              <NumberInput
                 value={draft.noticePayAdjustment}
                 onChange={(e) =>
                   updateDraft({ noticePayAdjustment: Number(e.target.value) || 0 })
@@ -530,8 +531,7 @@ export function FinalSettlementTab({
               <label className="text-[12px] font-medium text-[#5f6368]">
                 Asset Recovery Deduction (₹)
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 value={draft.assetRecovery}
                 onChange={(e) =>
@@ -545,8 +545,7 @@ export function FinalSettlementTab({
               <label className="text-[12px] font-medium text-[#5f6368]">
                 Other Deduction (₹)
               </label>
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 value={draft.otherDeduction}
                 onChange={(e) =>
@@ -555,6 +554,8 @@ export function FinalSettlementTab({
                 className="mt-1 h-10 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
               />
             </div>
+
+            <OptionalTdsField key={activeEmp.id} value={calculation?.payslip.tds??0} onChange={tds=>updateDraft({tds})}/>
 
             <div className="sm:col-span-2 flex items-end">
               <label className="flex h-10 w-full cursor-pointer items-center justify-between rounded-xl border border-[#dce2ea] bg-[#f8fafd] px-3.5 text-[13px]">

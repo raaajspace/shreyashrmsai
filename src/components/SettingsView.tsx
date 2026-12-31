@@ -461,6 +461,7 @@ export function SettingsView({
 
           {effectiveTab === 'bulk-import' && (
             <SettingsBulkImportTab
+              payrollDefaults={defaults}
               stagedRows={stagedImports}
               entities={entities}
               defaultWorkingDays={new Date(new Date().getFullYear(),new Date().getMonth()+1,0).getDate()}

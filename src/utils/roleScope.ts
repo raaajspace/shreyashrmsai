@@ -65,7 +65,7 @@ const MODULES: Record<string,{read: PermissionKey[]; write: PermissionKey[]}> = 
   internalNotes:{read:['settings.internalNotes'],write:['settings.internalNotes']},
   ktItems:{read:['settings.kt'],write:['settings.kt']},
   settings:{read:['settings.checklists','formalities.entry','formalities.exit','squad.publishDrafts','profile.assets','assets.manage'],write:['settings.checklists']},
-  workspaceDefaults:{read:['settings.checklists','payroll.configureSalary','payroll.generate','letters.manage','squad.invite','squad.publishDrafts'],write:['settings.checklists']},
+  workspaceDefaults:{read:['settings.checklists','payroll.configureSalary','payroll.generate','profile.revisions','letters.manage','squad.invite','squad.publishDrafts'],write:['settings.checklists']},
   payslipTemplate:{read:['payroll.view','payroll.generate','payroll.configureSalary','settings.checklists'],write:['payroll.configureSalary','settings.checklists']},
   payrollRuns:{read:['payroll.view','payroll.generate'],write:['payroll.generate']},
   sharedPayrollDrafts:{read:['payroll.view','payroll.generate','payroll.configureSalary'],write:['payroll.generate','payroll.configureSalary']},

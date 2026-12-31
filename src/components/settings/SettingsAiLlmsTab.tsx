@@ -1,3 +1,4 @@
+import {NumberInput} from '../NumberInput';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -295,8 +296,7 @@ export function SettingsAiLlmsTab() {
             </div>
             <div>
               <label className="text-[12px] font-medium text-[#5f6368]">Daily Target Hint</label>
-              <input
-                type="number"
+              <NumberInput
                 min={10}
                 value={newLimit}
                 onChange={(e) => setNewLimit(e.target.value)}

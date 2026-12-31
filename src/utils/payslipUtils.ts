@@ -1,5 +1,5 @@
 import type { Employee, PayslipRecord, PayslipTemplateConfig } from '../types/employee';
-import { getFullName } from './hrms';
+import { getFullName } from './hrms.ts';
 
 export const DEFAULT_PAYSLIP_TEMPLATE: PayslipTemplateConfig = {
   accentTheme: 'emerald',
@@ -7,8 +7,8 @@ export const DEFAULT_PAYSLIP_TEMPLATE: PayslipTemplateConfig = {
   deductionsHeader: 'DEDUCTIONS',
   basicLabel: 'Basic',
   hraLabel: 'House Rent Allowance',
-  otherAllowancesLabel: 'Special Allowance',
-  tdsLabel: 'Income Tax',
+  otherAllowancesLabel: 'Other Allowances',
+  tdsLabel: 'TDS',
   pfLabel: 'Provident Fund',
   ptLabel: 'PT',
   lopLabel: 'LOP Deduction',
@@ -25,6 +25,17 @@ export const DEFAULT_PAYSLIP_TEMPLATE: PayslipTemplateConfig = {
   showSignatureBlock: false,
   footerNote: '',
 };
+
+export function payslipDeductionLines(payslip:Pick<PayslipRecord,'employeePf'|'pt'|'tds'|'lopDeduction'|'advanceDeduction'|'customDeductions'>,template:Partial<PayslipTemplateConfig>={}){
+ return [
+  {label:template.pfLabel||'Provident Fund',amount:payslip.employeePf},
+  {label:template.ptLabel||'PT',amount:payslip.pt},
+  {label:template.tdsLabel||'TDS',amount:payslip.tds},
+  {label:template.lopLabel||'LOP Deduction',amount:payslip.lopDeduction},
+  {label:template.advanceLabel||'Salary Advance',amount:payslip.advanceDeduction},
+  ...(payslip.customDeductions||[]).map(item=>({label:item.label,amount:item.amount})),
+ ].filter(row=>row.amount>0);
+}
 
 export const PAYSLIP_THEME_STYLES: Record<
   PayslipTemplateConfig['accentTheme'],

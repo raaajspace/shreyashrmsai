@@ -1,3 +1,8 @@
+import {PayrollPtField} from '../PayrollPtField';
+import {OptionalTdsField} from '../OptionalTdsField';
+import {NumberInput} from '../NumberInput';
+import {withGross,editEarnings,editPf,isPfEnabled,type PayrollPolicy} from '../../utils/payrollDivision';
+import {PayrollPfControl} from '../PayrollPfControl';
 import {useDepartments,useDepartmentSelection} from '../DepartmentsContext';
 import { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -44,6 +49,7 @@ interface SettingsBulkImportTabProps {
   stagedRows: StagedImportRow[];
   entities: EntityRecord[];
   defaultWorkingDays: number;
+  payrollDefaults: PayrollPolicy;
   onAddStagedRows: (rows: StagedImportRow[]) => void;
   onUpdateStagedRow: (rowId: string, data: BulkImportRowData) => void;
   onDeleteStagedRow: (rowId: string) => void;
@@ -63,6 +69,7 @@ export function SettingsBulkImportTab({
   stagedRows,
   entities,
   defaultWorkingDays,
+  payrollDefaults,
   onAddStagedRows,
   onUpdateStagedRow,
   onDeleteStagedRow,
@@ -119,7 +126,7 @@ export function SettingsBulkImportTab({
     }
     try {
       const text = await file.text();
-      const { rows, error } = parseCsvToStagedRows(text,defaultWorkingDays,departments,entities);
+      const { rows, error } = parseCsvToStagedRows(text,defaultWorkingDays,departments,entities,payrollDefaults);
       if (error) {
         setUploadError(error);
         return;
@@ -994,64 +1001,57 @@ export function SettingsBulkImportTab({
                     </div>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">Gross Salary (₹)</label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         value={editDraft.grossSalary}
-                        onChange={(e) => setEditDraft({ ...editDraft, grossSalary: Number(e.target.value) || 0 })}
+                        onChange={(e) => setEditDraft(withGross(editDraft,Number(e.target.value),payrollDefaults))}
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
                     </div>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">Basic (₹)</label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         value={editDraft.basicSalary}
-                        onChange={(e) => setEditDraft({ ...editDraft, basicSalary: Number(e.target.value) || 0 })}
+                        onChange={(e) => setEditDraft(editEarnings(editDraft,"basicSalary",Number(e.target.value),payrollDefaults))}
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
                     </div>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">HRA (₹)</label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         value={editDraft.hra}
-                        onChange={(e) => setEditDraft({ ...editDraft, hra: Number(e.target.value) || 0 })}
+                        onChange={(e) => setEditDraft(editEarnings(editDraft,"hra",Number(e.target.value),payrollDefaults))}
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
                     </div>
                     <div>
-                      <label className="text-[12px] font-medium text-[#5f6368]">Special Allowance (₹)</label>
-                      <input
-                        type="number"
+                      <label className="text-[12px] font-medium text-[#5f6368]">Other Allowances (₹)</label>
+                      <NumberInput
                         min={0}
                         value={editDraft.otherAllowances}
-                        onChange={(e) => setEditDraft({ ...editDraft, otherAllowances: Number(e.target.value) || 0 })}
+                        onChange={(e) => setEditDraft(editEarnings(editDraft,"otherAllowances",Number(e.target.value),payrollDefaults))}
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
                     </div>
+                    <div className="sm:col-span-2 lg:col-span-3"><PayrollPfControl value={editDraft} policy={payrollDefaults} onChange={setEditDraft}/></div>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">Employee PF (₹)</label>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         value={editDraft.employeePf}
-                        onChange={(e) => setEditDraft({ ...editDraft, employeePf: Number(e.target.value) || 0 })}
+                        disabled={!isPfEnabled(editDraft)}
+                        onChange={(e) => setEditDraft(editPf(editDraft,"employeePf",Number(e.target.value)))}
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
                     </div>
                     <div>
-                      <label className="text-[12px] font-medium text-[#5f6368]">PT (₹)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editDraft.pt}
-                        onChange={(e) => setEditDraft({ ...editDraft, pt: Number(e.target.value) || 0 })}
-                        className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13px] tabular-nums outline-none focus:border-[#0b57d0]"
-                      />
+                      <label className="text-[12px] font-medium text-[#5f6368]">Employer PF (₹)</label>
+                      <NumberInput min={0} value={editDraft.employerPf} disabled={!isPfEnabled(editDraft)} onChange={e=>setEditDraft(editPf(editDraft,"employerPf",Number(e.target.value)))} className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13px] tabular-nums outline-none focus:border-[#0b57d0]"/>
                     </div>
+                    <PayrollPtField value={editDraft} onChange={setEditDraft} policy={payrollDefaults}/>
+                    <OptionalTdsField value={editDraft.tds} onChange={value=>setEditDraft(prev=>prev?{...prev,tds:value}:prev)}/>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">T-Shirt Size</label>
                       <select

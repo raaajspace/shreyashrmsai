@@ -1,3 +1,8 @@
+import {PayrollPtField} from '../PayrollPtField';
+import {OptionalTdsField} from '../OptionalTdsField';
+import {NumberInput} from '../NumberInput';
+import {withGross,editPf,isPfEnabled,type PayrollPolicy} from '../../utils/payrollDivision';
+import {PayrollPfControl} from '../PayrollPfControl';
 import {useDepartmentSelection} from '../DepartmentsContext';
 import { useState } from 'react';
 import {
@@ -135,11 +140,13 @@ export function ProfileNotesTab({
 export function ProfileRevisionsTab({
   employee,
   entityNames,
+  payrollDefaults,
   onAddSalaryRevision,
   onAddDesignationRevision,
 }: {
   employee: Employee;
   entityNames: string[];
+  payrollDefaults: PayrollPolicy;
   onAddSalaryRevision: (rev: Omit<SalaryRevision, 'id' | 'updatedBy'>) => void;
   onAddDesignationRevision: (rev: Omit<DesignationRevision, 'id' | 'updatedBy'>) => void;
 }) {
@@ -149,6 +156,7 @@ export function ProfileRevisionsTab({
 
   const [salDate, setSalDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newGross, setNewGross] = useState(String(employee.salaryConfig.grossSalary));
+  const [revisionConfig,setRevisionConfig]=useState(employee.salaryConfig);
   const [salReason, setSalReason] = useState('');
 
   const [desDate, setDesDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -162,18 +170,9 @@ export function ProfileRevisionsTab({
 
   const handleSaveSalaryRev = (e: React.FormEvent) => {
     e.preventDefault();
-    const grossVal = Math.max(0, Number(newGross) || 0);
+    const grossVal = Math.max(0, Math.round(Number(newGross) || 0));
     if (!grossVal) return;
-    const basic = Math.round(grossVal * 0.45);
-    const hra = Math.round(grossVal * 0.25);
-    const other = Math.max(0, grossVal - basic - hra);
-    const nextCfg = {
-      ...employee.salaryConfig,
-      grossSalary: grossVal,
-      basicSalary: basic,
-      hra,
-      otherAllowances: other,
-    };
+    const nextCfg = revisionConfig.grossSalary === grossVal ? revisionConfig : withGross(revisionConfig,grossVal,payrollDefaults);
     const nextNet = calculateSalaryBreakdown(nextCfg, adv).netSalary;
     onAddSalaryRevision({
       effectiveDate: salDate,
@@ -229,6 +228,7 @@ export function ProfileRevisionsTab({
             type="button"
             onClick={() => {
               setNewGross(String(employee.salaryConfig.grossSalary));
+              setRevisionConfig(employee.salaryConfig);
               setSalModalOpen(true);
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0b57d0] px-4 text-[13.5px] font-medium text-white hover:bg-[#0842a0] whitespace-nowrap"
@@ -334,9 +334,19 @@ export function ProfileRevisionsTab({
             </div>
             <div>
               <label className="text-[12.5px] font-medium text-[#444746]">New Gross Salary (₹) *</label>
-              <input type="number" required min={1} value={newGross} onChange={(e) => setNewGross(e.target.value)} className={`${inputClass} tabular-nums`} />
+              <NumberInput required min={1} value={newGross} onChange={(e) => {setNewGross(e.target.value);setRevisionConfig(p=>withGross(p,Number(e.target.value),payrollDefaults));}} className={`${inputClass} tabular-nums`} />
             </div>
           </div>
+          <PayrollPfControl value={revisionConfig} policy={payrollDefaults} onChange={setRevisionConfig}/>
+          <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#f8fafd] p-3 text-sm">
+            <span>Basic <strong className="block">{formatINR(revisionConfig.basicSalary)}</strong></span>
+            <span>HRA <strong className="block">{formatINR(revisionConfig.hra)}</strong></span>
+            <span>Other Allowances <strong className="block">{formatINR(revisionConfig.otherAllowances)}</strong></span>
+            <span>Estimated Net <strong className="block">{formatINR(calculateSalaryBreakdown(revisionConfig,adv).netSalary)}</strong></span>
+            {isPfEnabled(revisionConfig)&&(['employeePf','employerPf'] as const).map(key=><label key={key}>{key==='employeePf'?'Employee PF':'Employer PF'}<NumberInput min={0} className={inputClass} value={revisionConfig[key]} onChange={e=>setRevisionConfig(p=>editPf(p,key,Number(e.target.value)))}/></label>)}
+          </div>
+          <PayrollPtField value={revisionConfig} onChange={setRevisionConfig} policy={payrollDefaults}/>
+          <OptionalTdsField value={revisionConfig.tds} onChange={value=>setRevisionConfig(prev=>({...prev,tds:value}))}/>
           <div>
             <label className="text-[12.5px] font-medium text-[#444746]">Reason / Remarks</label>
             <input type="text" value={salReason} onChange={(e) => setSalReason(e.target.value)} placeholder="e.g. Annual appraisal FY 2026–27" className={inputClass} />

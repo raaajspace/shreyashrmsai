@@ -1,3 +1,4 @@
+import {NumberInput} from './NumberInput';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -1231,8 +1232,7 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
                 </div>
                 <div>
                   <label className="block text-[12.5px] font-medium text-[#444746]">Amount (₹) *</label>
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     value={reimbAmount}
                     onChange={(e) => setReimbAmount(e.target.value)}

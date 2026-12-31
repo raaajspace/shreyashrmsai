@@ -1,3 +1,5 @@
+import {NumberInput} from './NumberInput';
+import {isPfEnabled} from '../utils/payrollDivision';
 import { workspaceStorage } from '../utils/workspaceStorage';
 import { useEffect,useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -379,8 +381,8 @@ export function SalarySheetGeneratorView({
         special: row.otherAllowances,
         additions: calc.extraAdditions,
         gross: calc.grossSalary,
-        empPf: row.employeePf,
-        emprPf: row.employerPf,
+        empPf: isPfEnabled(row)?row.employeePf:0,
+        emprPf: isPfEnabled(row)?row.employerPf:0,
         tds: row.tds,
         pt: row.pt,
         lopDed: calc.lopDeduction,
@@ -428,6 +430,7 @@ export function SalarySheetGeneratorView({
     [activeSheetRows, visibleFields.hikeInfo]
   );
 
+  const showTds=visibleFields.tds&&activeSheetRows.some(row=>row.tds>0);
   const visibleColCount =
     2 + // S.No + Name (always visible)
     (visibleFields.id ? 1 : 0) +
@@ -438,7 +441,7 @@ export function SalarySheetGeneratorView({
     (visibleFields.gross ? 1 : 0) +
     (visibleFields.empPf ? 1 : 0) +
     (visibleFields.employerPf ? 1 : 0) +
-    (visibleFields.tds ? 1 : 0) +
+    (showTds ? 1 : 0) +
     (visibleFields.pt ? 1 : 0) +
     (visibleFields.lopDed ? 1 : 0) +
     (visibleFields.advance ? 1 : 0) +
@@ -675,20 +678,20 @@ export function SalarySheetGeneratorView({
       cols.push({ header: 'LOP Days', value: (r) => r.lopDays });
     }
     if (visibleFields.earningsSplit) {
-      cols.push({ header: 'Basic', value: (r) => r.basic, total: totals.basic });
-      cols.push({ header: 'HRA', value: (r) => r.hra, total: totals.hra });
-      cols.push({ header: 'Special Allowance', value: (r) => r.special, total: totals.special });
+      cols.push({ header: 'Basic', value: (r) => r.basic || '', total: totals.basic });
+      cols.push({ header: 'HRA', value: (r) => r.hra || '', total: totals.hra });
+      cols.push({ header: 'Other Allowances', value: (r) => r.special || '', total: totals.special });
     }
-    if (visibleFields.additions) cols.push({ header: 'Additions / Bonus', value: (r) => r.additions, total: totals.additions });
+    if (visibleFields.additions) cols.push({ header: 'Additions / Bonus', value: (r) => r.additions || '', total: totals.additions });
     if (visibleFields.gross) cols.push({ header: 'Gross Earnings', value: (r) => r.gross, total: totals.gross });
-    if (visibleFields.empPf) cols.push({ header: 'Employee PF', value: (r) => r.empPf, total: totals.empPf });
-    if (visibleFields.employerPf) cols.push({ header: 'Employer PF', value: (r) => r.emprPf, total: totals.emprPf });
-    if (visibleFields.tds) cols.push({ header: 'TDS', value: (r) => r.tds, total: totals.tds });
-    if (visibleFields.pt) cols.push({ header: 'PT', value: (r) => r.pt, total: totals.pt });
-    if (visibleFields.lopDed) cols.push({ header: 'LOP Deduction', value: (r) => r.lopDed, total: totals.lopDed });
-    if (visibleFields.advance) cols.push({ header: 'Advance Deduction', value: (r) => r.advance, total: totals.advance });
+    if (visibleFields.empPf) cols.push({ header: 'Employee PF', value: (r) => r.empPf || '', total: totals.empPf });
+    if (visibleFields.employerPf) cols.push({ header: 'Employer PF', value: (r) => r.emprPf || '', total: totals.emprPf });
+    if (showTds) cols.push({ header: 'TDS', value: (r) => r.tds || '', total: totals.tds });
+    if (visibleFields.pt) cols.push({ header: 'PT', value: (r) => r.pt || '', total: totals.pt });
+    if (visibleFields.lopDed) cols.push({ header: 'LOP Deduction', value: (r) => r.lopDed || '', total: totals.lopDed });
+    if (visibleFields.advance) cols.push({ header: 'Advance Deduction', value: (r) => r.advance || '', total: totals.advance });
     if (visibleFields.totalDed) {
-      cols.push({ header: 'Other Deduction', value: (r) => r.otherDed, total: totals.otherDed });
+      cols.push({ header: 'Other Deduction', value: (r) => r.otherDed || '', total: totals.otherDed });
       cols.push({ header: 'Total Deductions', value: (r) => r.totalDed, total: totals.totalDed });
     }
     if (visibleFields.net) cols.push({ header: 'Net Payable', value: (r) => r.net, total: totals.net });
@@ -1261,7 +1264,7 @@ export function SalarySheetGeneratorView({
                   {visibleFields.employerPf && (
                     <th className="border border-[#cbd5e1] px-2 py-2 text-right">Empr PF</th>
                   )}
-                  {visibleFields.tds && (
+                  {showTds && (
                     <th className="border border-[#cbd5e1] px-2 py-2 text-right">TDS</th>
                   )}
                   {visibleFields.pt && (
@@ -1409,13 +1412,13 @@ export function SalarySheetGeneratorView({
                           {visibleFields.earningsSplit && (
                             <>
                               <td className="border border-[#cbd5e1] px-2 py-1.5 text-right tabular-nums">
-                                {fmt(r.basic)}
+                                {r.basic !== 0 ? fmt(r.basic) : ''}
                               </td>
                               <td className="border border-[#cbd5e1] px-2 py-1.5 text-right tabular-nums">
-                                {fmt(r.hra)}
+                                {r.hra !== 0 ? fmt(r.hra) : ''}
                               </td>
                               <td className="border border-[#cbd5e1] px-2 py-1.5 text-right tabular-nums">
-                                {fmt(r.special)}
+                                {r.special !== 0 ? fmt(r.special) : ''}
                               </td>
                             </>
                           )}
@@ -1431,22 +1434,22 @@ export function SalarySheetGeneratorView({
                           )}
                           {visibleFields.empPf && (
                             <td className="border border-[#cbd5e1] px-2 py-1.5 text-right tabular-nums">
-                              {fmt(r.empPf)}
+                              {r.empPf !== 0 ? fmt(r.empPf) : ''}
                             </td>
                           )}
                           {visibleFields.employerPf && (
                             <td className="border border-[#cbd5e1] px-2 py-1.5 text-right tabular-nums text-[#64748b]">
-                              {fmt(r.emprPf)}
+                              {r.emprPf !== 0 ? fmt(r.emprPf) : ''}
                             </td>
                           )}
-                          {visibleFields.tds && (
+                          {showTds && (
                             <td className="border border-[#cbd5e1] px-2 py-1.5 text-right tabular-nums">
-                              {r.tds > 0 ? fmt(r.tds) : '—'}
+                              {r.tds > 0 ? fmt(r.tds) : ''}
                             </td>
                           )}
                           {visibleFields.pt && (
                             <td className="border border-[#cbd5e1] px-2 py-1.5 text-right tabular-nums">
-                              {fmt(r.pt)}
+                              {r.pt !== 0 ? fmt(r.pt) : ''}
                             </td>
                           )}
                           {visibleFields.lopDed && (
@@ -1537,7 +1540,7 @@ export function SalarySheetGeneratorView({
                       {fmt(totals.emprPf)}
                     </td>
                   )}
-                  {visibleFields.tds && (
+                  {showTds && (
                     <td className="border border-[#cbd5e1] px-2 py-2.5 text-right tabular-nums">
                       {fmt(totals.tds)}
                     </td>
@@ -1827,8 +1830,7 @@ export function SalarySheetGeneratorView({
                         <label className="block text-[13px] font-medium text-[#444746]">
                           Expected Monthly Salary (₹)
                         </label>
-                        <input
-                          type="number"
+                        <NumberInput
                           min={0}
                           value={hikeExpectedInput}
                           onChange={(e) => setHikeExpectedInput(e.target.value)}

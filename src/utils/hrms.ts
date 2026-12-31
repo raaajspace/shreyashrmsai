@@ -1,3 +1,4 @@
+import {isPfEnabled} from './payrollDivision.ts';
 import type {
   AdminReminder,
   AppSettings,
@@ -200,7 +201,7 @@ export function calculateSalaryBreakdown(
   const perDay = config.grossSalary / workingDays;
   const lopDeduction = Math.round(perDay * lopDays);
   const totalDeductions =
-    Math.round(config.employeePf || 0) +
+    Math.round(isPfEnabled(config)?config.employeePf || 0:0) +
     Math.round(config.tds || 0) +
     Math.round(config.pt || 0) +
     lopDeduction +
@@ -212,7 +213,7 @@ export function calculateSalaryBreakdown(
     advanceDeduction: Math.round(advanceDeduction || 0),
     totalDeductions,
     netSalary,
-    ctcMonthly: Math.round(config.grossSalary + (config.employerPf || 0)),
+    ctcMonthly: Math.round(config.grossSalary + (isPfEnabled(config)?config.employerPf || 0:0)),
   };
 }
 

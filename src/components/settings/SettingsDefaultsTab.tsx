@@ -1,3 +1,5 @@
+import {NumberInput} from '../NumberInput';
+import {payrollPolicy} from '../../utils/payrollDivision';
 import { useState } from 'react';
 import { Check, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import type { AppSettings, WorkspaceDefaults } from '../../types/employee';
@@ -23,11 +25,16 @@ export function SettingsDefaultsTab({
 
   const [draftDefaults, setDraftDefaults] = useState<WorkspaceDefaults>(defaults);
   const [savedFlag, setSavedFlag] = useState(false);
+  const policy=payrollPolicy(draftDefaults);
 
   const handleSaveDefaults = (e: React.FormEvent) => {
     e.preventDefault();
+    const policy=payrollPolicy(draftDefaults);
+    if((draftDefaults.salaryBasicPercent??50)+(draftDefaults.salaryHraPercent??40)>100){window.alert('Basic + HRA must not exceed 100%.');return;}
     onUpdateDefaults({
       ...draftDefaults,
+      salaryBasicPercent:policy.basicPercent,salaryHraPercent:policy.hraPercent,
+      ptCalculation:policy.ptCalculation,pfCalculation:policy.pfCalculation,pfRatePercent:policy.pfRatePercent,pfWageCeiling:policy.pfWageCeiling,
       defaultEmployeePf: Math.max(0, Number(draftDefaults.defaultEmployeePf) || 0),
       defaultEmployerPf: Math.max(0, Number(draftDefaults.defaultEmployerPf) || 0),
       defaultPt: Math.max(0, Number(draftDefaults.defaultPt) || 0),
@@ -152,12 +159,32 @@ export function SettingsDefaultsTab({
             />
           </div>
 
-          <div>
+          <div className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-[#e5e8ec] p-4">
+            <h3 className="text-[15px] font-medium">Automatic payroll division</h3>
+            <p className="mt-1 text-sm text-[#5f6368]">Applies when a gross salary is entered or changed. Existing saved salary configurations and payslips are not changed.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <label className="text-sm">Basic (%)<NumberInput min={0} max={100} step="0.01" value={draftDefaults.salaryBasicPercent??50} onChange={e=>setDraftDefaults(p=>({...p,salaryBasicPercent:Number(e.target.value)}))} className="mt-1 h-10 w-full rounded-xl border px-3"/></label>
+              <label className="text-sm">HRA (%)<NumberInput min={0} max={100} step="0.01" value={draftDefaults.salaryHraPercent??40} onChange={e=>setDraftDefaults(p=>({...p,salaryHraPercent:Number(e.target.value)}))} className="mt-1 h-10 w-full rounded-xl border px-3"/></label>
+              <label className="text-sm">Other Allowances (%)<output className="mt-1 flex h-10 w-full items-center rounded-xl border bg-[#f8fafd] px-3">{100-policy.basicPercent-policy.hraPercent}</output></label>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <label className="text-sm">PF contribution method<select value={policy.pfCalculation} onChange={e=>setDraftDefaults(p=>({...p,pfCalculation:e.target.value as WorkspaceDefaults['pfCalculation']}))} className="mt-1 h-10 w-full rounded-xl border px-3"><option value="fixed">Fixed workspace amounts</option><option value="basic-da-capped">Basic + DA / Other, capped</option><option value="basic-da-uncapped">Basic + DA / Other, uncapped</option><option value="basic-capped">Basic only, capped</option><option value="basic-uncapped">Basic only, uncapped</option><option value="manual">Manual amounts per employee</option></select></label>
+              {(policy.pfCalculation.startsWith('basic-'))&&<label className="text-sm">PF rate (%) each<NumberInput min={0} max={100} step="0.01" value={policy.pfRatePercent} onChange={e=>setDraftDefaults(p=>({...p,pfRatePercent:Number(e.target.value)}))} className="mt-1 h-10 w-full rounded-xl border px-3"/></label>}
+              {policy.pfCalculation.endsWith('-capped')&&<label className="text-sm">PF wage ceiling (₹)<NumberInput min={1} value={policy.pfWageCeiling} onChange={e=>setDraftDefaults(p=>({...p,pfWageCeiling:Number(e.target.value)}))} className="mt-1 h-10 w-full rounded-xl border px-3"/></label>}
+            </div>
+            <p className="mt-2 text-xs text-[#5f6368]">The Basic + DA method treats the 10% Other Allowances component as DA. Set PF applicability only in accordance with employee eligibility. Existing salary records retain their amounts until explicitly updated.</p>
+          </div>
+          <label className="block text-[13px] font-medium text-[#444746]">
+            PT calculation method
+            <select value={policy.ptCalculation} onChange={e=>setDraftDefaults(p=>({...p,ptCalculation:e.target.value as WorkspaceDefaults['ptCalculation']}))} className="mt-1.5 h-10 w-full rounded-xl border border-[#dce2ea] px-3.5">
+              <option value="telangana">Telangana salary slabs</option><option value="fixed">Fixed workspace amount</option><option value="manual">Manual amount</option>
+            </select>
+          </label>
+          {policy.ptCalculation==='fixed'&&<div>
             <label className="block text-[13px] font-medium text-[#444746]">
               Default Professional Tax (₹)
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={0}
               value={draftDefaults.defaultPt}
               onChange={(e) =>
@@ -165,13 +192,12 @@ export function SettingsDefaultsTab({
               }
               className="mt-1.5 h-10 w-full rounded-xl border border-[#dce2ea] px-3.5 text-[14px] outline-none focus:border-[#0b57d0] tabular-nums"
             />
-          </div>
-          <div>
+          </div>}
+          {policy.pfCalculation==='fixed'&&<><div>
             <label className="block text-[13px] font-medium text-[#444746]">
               Default Employee PF (₹)
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={0}
               value={draftDefaults.defaultEmployeePf}
               onChange={(e) =>
@@ -187,8 +213,7 @@ export function SettingsDefaultsTab({
             <label className="block text-[13px] font-medium text-[#444746]">
               Default Employer PF (₹)
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={0}
               value={draftDefaults.defaultEmployerPf}
               onChange={(e) =>
@@ -199,7 +224,7 @@ export function SettingsDefaultsTab({
               }
               className="mt-1.5 h-10 w-full rounded-xl border border-[#dce2ea] px-3.5 text-[14px] outline-none focus:border-[#0b57d0] tabular-nums"
             />
-          </div>
+          </div></>}
           <div>
             <label className="block text-[13px] font-medium text-[#444746]">
               Hola Welcome Headline
