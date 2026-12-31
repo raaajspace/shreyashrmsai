@@ -1,3 +1,4 @@
+import {isPfEnabled} from '../utils/payrollDivision';
 import { applyAdvanceRecovery, rollbackAdvanceRecovery, recordManualRecovery } from '../utils/advanceRecovery';
 import {DepartmentsProvider} from './DepartmentsContext';
 import {DEPARTMENTS_STORAGE_KEY,resolveDepartments,validateDepartmentUpdate,renameAssignedDepartments,renameStagedDepartments,isAssignableDepartment,type DepartmentRecord} from '../utils/departments';
@@ -1473,8 +1474,8 @@ export function DashboardShell({
           basicSalary: emp.salaryConfig.basicSalary,
           hra: emp.salaryConfig.hra,
           otherAllowances: emp.salaryConfig.otherAllowances,
-          employeePf: emp.salaryConfig.employeePf,
-          employerPf: emp.salaryConfig.employerPf,
+          employeePf: isPfEnabled(emp.salaryConfig)?emp.salaryConfig.employeePf:0,
+          employerPf: isPfEnabled(emp.salaryConfig)?emp.salaryConfig.employerPf:0,
           tds: emp.salaryConfig.tds,
           pt: emp.salaryConfig.pt,
           lopDeduction: calc.lopDeduction,
@@ -2923,6 +2924,7 @@ export function DashboardShell({
                       permissions={permissions}
                       employee={selectedEmployee}
                       pocCandidates={employees}
+                      payrollDefaults={workspaceDefaults}
                       onRestore={hasPermission(permissions,'squad.exitInitiate') ? ()=>restoreEmployee(selectedEmployee.id):undefined}
                       entities={entities}
                       payslipTemplate={payslipTemplate}
@@ -3098,6 +3100,7 @@ export function DashboardShell({
                   >
                     <PayrollGeneratorView
                       employees={employees}
+                      payrollDefaults={workspaceDefaults}
                       entities={entities}
                       payslipTemplate={payslipTemplate}
                       payrollRuns={payrollRuns}

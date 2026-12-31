@@ -5,9 +5,10 @@ import {
   formatExcelExactText,
   getFullName,
   getMonthlyAdvanceDeduction,
-} from './hrms';
-import { parseCsvMatrix } from './bulkImportUtils';
-import { getCalendarDaysInMonth } from './payslipUtils';
+} from './hrms.ts';
+import { parseCsvMatrix } from './bulkImportUtils.ts';
+import { getCalendarDaysInMonth } from './payslipUtils.ts';
+import {grossOf,isPfEnabled,isManualPf,importedEarnings,importedPf,parsePfChoice,type PayrollPolicy} from './payrollDivision.ts';
 
 export type ModerationState = 'pending' | 'approved' | 'flagged';
 
@@ -196,6 +197,8 @@ export interface PayrollDraftRow {
   tds: number;
   employeePf: number;
   employerPf: number;
+  pfEnabled?: boolean;
+  pfManual?: boolean;
   pt: number;
   customDeductions: PayslipLineItem[];
   configuredAdvance: number;
@@ -231,12 +234,14 @@ export const SALARY_FILE_HEADERS = [
   'Total Days',
   'Paid Days',
   'LOP Days',
+  'Gross Salary',
   'Basic',
   'HRA',
   'Special Allowance',
   'Bonus / Additions',
   'Addition Label',
   'TDS',
+  'PF Applicable (Yes/No)',
   'Employee PF',
   'Employer PF',
   'PT',
@@ -276,7 +281,7 @@ export function computePayrollRowTotals(row: PayrollDraftRow) {
 
   const totalDeductions = Math.round(
     Math.max(0, row.tds) +
-      Math.max(0, row.employeePf) +
+      (isPfEnabled(row)?Math.max(0, row.employeePf):0) +
       Math.max(0, row.pt) +
       lopDeduction +
       advanceDeduction +
@@ -315,8 +320,10 @@ export function buildInitialPayrollRow(
     otherAllowances: emp.salaryConfig.otherAllowances || 0,
     additions: [],
     tds: emp.salaryConfig.tds || 0,
-    employeePf: emp.salaryConfig.employeePf || 0,
-    employerPf: emp.salaryConfig.employerPf || 0,
+    employeePf: isPfEnabled(emp.salaryConfig)?emp.salaryConfig.employeePf || 0:0,
+    employerPf: isPfEnabled(emp.salaryConfig)?emp.salaryConfig.employerPf || 0:0,
+    pfEnabled:isPfEnabled(emp.salaryConfig),
+    pfManual:isManualPf(emp.salaryConfig),
     pt: emp.salaryConfig.pt || 0,
     customDeductions: [],
     configuredAdvance,
@@ -352,12 +359,14 @@ export function buildSalarySheetTemplateCsv(
         row.totalDaysInMonth,
         row.paidDays,
         row.lopDays,
+        grossOf(row),
         row.basicSalary,
         row.hra,
         row.otherAllowances,
         0,
         'Bonus / Incentive',
         row.tds,
+        isPfEnabled(row)?'Yes':'No',
         row.employeePf,
         row.employerPf,
         row.pt,
@@ -397,12 +406,14 @@ const COLUMN_ALIASES: Record<string, string[]> = {
   totalDays: ['total days', 'month days', 'working days', 'days in month'],
   paidDays: ['paid days', 'present days', 'payable days'],
   lopDays: ['lop days', 'lop', 'absent days', 'unpaid days'],
+  gross: ['gross salary','gross','monthly gross','monthly gross salary'],
   basic: ['basic', 'basic salary'],
   hra: ['hra', 'house rent allowance'],
-  special: ['special allowance', 'other allowances', 'other allowance', 'allowances'],
+  special: ['special allowance', 'other allowances', 'other allowance', 'allowances','da','dearness allowance','da other allowances'],
   bonus: ['bonus additions', 'bonus', 'additions', 'incentive', 'incentives', 'extra earnings'],
   bonusLabel: ['addition label', 'bonus label', 'bonus name'],
   tds: ['tds', 'income tax', 'tax'],
+  pfChoice: ['pf applicable','pf enabled','pf opt in','provident fund applicable'],
   empPf: ['employee pf', 'emp pf', 'pf', 'provident fund'],
   emprPf: ['employer pf', 'empr pf'],
   pt: ['pt', 'professional tax'],
@@ -419,7 +430,8 @@ export function parseSalaryFileCsv(
   rawText: string,
   eligibleEmployees: Employee[],
   monthValue: string,
-  defaultTotalDays: number
+  defaultTotalDays: number,
+  defaults?:Partial<PayrollPolicy>
 ): ParsedSalaryFileResult {
   const matrix = parseCsvMatrix(rawText);
   if (matrix.length < 2) {
@@ -516,12 +528,25 @@ export function parseSalaryFileCsv(
       lopDays = Math.max(0, totalDaysInMonth - paidDays);
     }
 
-    const basicSalary = idxMap.basic !== undefined && get('basic') !== '' ? parseNum(get('basic'), base.basicSalary) : base.basicSalary;
-    const hra = idxMap.hra !== undefined && get('hra') !== '' ? parseNum(get('hra'), base.hra) : base.hra;
-    const otherAllowances =
-      idxMap.special !== undefined && get('special') !== ''
-        ? parseNum(get('special'), base.otherAllowances)
-        : base.otherAllowances;
+    const optionalNum=(key:string,fallback:number)=>get(key)===''?undefined:parseNum(get(key),fallback);
+    const gross=optionalNum('gross',grossOf(base));
+    const basic=optionalNum('basic',base.basicSalary), hra=optionalNum('hra',base.hra), other=optionalNum('special',base.otherAllowances);
+    const earnings=gross===undefined
+      ? {basicSalary:basic??base.basicSalary,hra:hra??base.hra,otherAllowances:other??base.otherAllowances}
+      : importedEarnings(gross,basic,hra,other,defaults);
+    const earningsChanged=grossOf(earnings)!==grossOf(base)||earnings.basicSalary!==base.basicSalary;
+    const pfChoice=parsePfChoice(get('pfChoice'));
+    let empPf=optionalNum('empPf',base.employeePf), emprPf=optionalNum('emprPf',base.employerPf);
+    // Template columns contain existing values. Only treat changed amounts as
+    // overrides when changing gross/PF, rather than freezing an old policy.
+    if(earningsChanged||pfChoice!==undefined&&pfChoice!==isPfEnabled(base)){
+      if(empPf===base.employeePf)empPf=undefined;
+      if(emprPf===base.employerPf)emprPf=undefined;
+    }
+    const pfInput={...base,...earnings};
+    const pfChanged=pfChoice!==undefined&&pfChoice!==isPfEnabled(base)||empPf!==undefined&&empPf!==base.employeePf||emprPf!==undefined&&emprPf!==base.employerPf;
+    const pf=earningsChanged||pfChanged?importedPf(pfInput,pfChoice,empPf,emprPf,defaults):pfInput;
+    const {basicSalary,hra:rowHra,otherAllowances,employeePf,employerPf,pfEnabled,pfManual}=pf;
 
     const bonusAmt = parseNum(get('bonus'), 0);
     const bonusLabel = get('bonusLabel') || 'Bonus / Addition';
@@ -534,8 +559,6 @@ export function parseSalaryFileCsv(
       otherDedAmt > 0 ? [{ id: `upl-ded-${i}-${Date.now()}`, label: otherDedLabel, amount: otherDedAmt }] : [];
 
     const tds = idxMap.tds !== undefined && get('tds') !== '' ? parseNum(get('tds'), base.tds) : base.tds;
-    const employeePf = idxMap.empPf !== undefined && get('empPf') !== '' ? parseNum(get('empPf'), base.employeePf) : base.employeePf;
-    const employerPf = idxMap.emprPf !== undefined && get('emprPf') !== '' ? parseNum(get('emprPf'), base.employerPf) : base.employerPf;
     const pt = idxMap.pt !== undefined && get('pt') !== '' ? parseNum(get('pt'), base.pt) : base.pt;
 
     const advanceAmount =
@@ -557,12 +580,14 @@ export function parseSalaryFileCsv(
       paidDays,
       lopDays,
       basicSalary,
-      hra,
+      hra:rowHra,
       otherAllowances,
       additions,
       tds,
       employeePf,
       employerPf,
+      pfEnabled,
+      pfManual,
       pt,
       customDeductions,
       advanceAmount,
@@ -576,6 +601,7 @@ export function parseSalaryFileCsv(
 
     const totals = computePayrollRowTotals(row);
     const flags: string[] = [];
+    if(get('pfChoice')&&pfChoice===undefined)flags.push('Invalid PF Applicable value; use Yes or No');
     if (totals.grossSalary <= 0) flags.push('Gross is ₹0');
     if (lopDays > 5) flags.push(`High LOP (${lopDays} days)`);
     if (bonusAmt > totals.baseEarnings * 0.5 && totals.baseEarnings > 0) flags.push('Large bonus');

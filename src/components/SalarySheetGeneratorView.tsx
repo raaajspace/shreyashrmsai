@@ -1,3 +1,4 @@
+import {isPfEnabled} from '../utils/payrollDivision';
 import { workspaceStorage } from '../utils/workspaceStorage';
 import { useEffect,useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -379,8 +380,8 @@ export function SalarySheetGeneratorView({
         special: row.otherAllowances,
         additions: calc.extraAdditions,
         gross: calc.grossSalary,
-        empPf: row.employeePf,
-        emprPf: row.employerPf,
+        empPf: isPfEnabled(row)?row.employeePf:0,
+        emprPf: isPfEnabled(row)?row.employerPf:0,
         tds: row.tds,
         pt: row.pt,
         lopDed: calc.lopDeduction,

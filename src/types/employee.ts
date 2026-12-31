@@ -43,6 +43,9 @@ export interface SalaryConfig {
   otherAllowances: number;
   employeePf: number;
   employerPf: number;
+  /** Explicit per-employee contribution selection; absent in legacy records. */
+  pfEnabled?: boolean;
+  pfManual?: boolean;
   tds: number;
   pt: number;
   workingDays: number;
@@ -600,6 +603,11 @@ export interface WorkspaceDefaults {
   defaultEmployeePf: number;
   defaultEmployerPf: number;
   defaultPt: number;
+  salaryBasicPercent?: number;
+  salaryHraPercent?: number;
+  pfCalculation?: 'fixed' | 'basic-capped' | 'basic-uncapped' | 'manual';
+  pfRatePercent?: number;
+  pfWageCeiling?: number;
   payrollCutoffDay: number;
   payslipFooterNote: string;
   holaWelcomeHeadline: string;

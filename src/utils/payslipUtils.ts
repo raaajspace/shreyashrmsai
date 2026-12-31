@@ -1,5 +1,5 @@
 import type { Employee, PayslipRecord, PayslipTemplateConfig } from '../types/employee';
-import { getFullName } from './hrms';
+import { getFullName } from './hrms.ts';
 
 export const DEFAULT_PAYSLIP_TEMPLATE: PayslipTemplateConfig = {
   accentTheme: 'emerald',

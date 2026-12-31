@@ -1,3 +1,5 @@
+import {withGross,editEarnings,editPf,isPfEnabled,payrollPolicy,type PayrollPolicy} from '../../utils/payrollDivision';
+import {PayrollPfControl} from '../PayrollPfControl';
 import { useEffect, useState } from 'react';
 import { Eye, Plus, History, Upload } from 'lucide-react';
 import type { Employee, SalaryAdvance, SalaryConfig, AdvanceRecoveryEntry } from '../../types/employee';
@@ -13,6 +15,7 @@ import { ModalShell } from './ProfileModals';
 
 interface ProfileSalaryTabProps {
   employee: Employee;
+  payrollDefaults: PayrollPolicy;
   canConfigure?: boolean;
   canManageAdvances?: boolean;
   onSaveSalaryConfig: (config: SalaryConfig) => void;
@@ -23,6 +26,7 @@ interface ProfileSalaryTabProps {
 
 export function ProfileSalaryTab({
   employee,
+  payrollDefaults,
   canConfigure = true,
   canManageAdvances = true,
   onSaveSalaryConfig,
@@ -61,14 +65,14 @@ export function ProfileSalaryTab({
 
   const breakdown = calculateSalaryBreakdown(draft, monthlyAdvDeduction);
 
-  const updateNum = (field: keyof SalaryConfig, raw: string) => {
+  const policy = payrollPolicy(payrollDefaults);
+  const updateNum = (field: Exclude<keyof SalaryConfig,'pfEnabled'|'pfManual'>, raw: string) => {
     const val = Math.max(0, Number(raw) || 0);
-    setDraft((prev) => {
-      const next = { ...prev, [field]: val };
-      if (field === 'basicSalary' || field === 'hra' || field === 'otherAllowances') {
-        next.grossSalary = next.basicSalary + next.hra + next.otherAllowances;
-      }
-      return next;
+    setDraft(prev=>{
+      if(field==='grossSalary') return withGross(prev,val,payrollDefaults);
+      if(field==='basicSalary'||field==='hra'||field==='otherAllowances')return editEarnings(prev,field,val,payrollDefaults);
+      if(field==='employeePf'||field==='employerPf')return editPf(prev,field,val);
+      return {...prev,[field]:val};
     });
   };
 
@@ -111,11 +115,11 @@ export function ProfileSalaryTab({
     setAdvProofUrl(dataUrl);
   };
 
-  const fields: { label: string; key: keyof SalaryConfig; hint?: string }[] = [
+  const fields: { label: string; key: Exclude<keyof SalaryConfig,'pfEnabled'|'pfManual'>; hint?: string }[] = [
     { label: 'Gross Salary (Monthly ₹)', key: 'grossSalary' },
-    { label: 'Basic Salary (₹)', key: 'basicSalary' },
-    { label: 'HRA (₹)', key: 'hra' },
-    { label: 'Other Allowances (₹)', key: 'otherAllowances' },
+    { label: 'Basic Salary (₹)', key: 'basicSalary', hint: `${policy.basicPercent}% of gross by default` },
+    { label: 'HRA (₹)', key: 'hra', hint: `${policy.hraPercent}% of gross by default` },
+    { label: 'DA / Other Allowances (₹)', key: 'otherAllowances', hint: `${100-policy.basicPercent-policy.hraPercent}% of gross by default` },
     { label: 'Employee PF (₹)', key: 'employeePf' },
     { label: 'Employer PF (₹)', key: 'employerPf' },
     { label: 'TDS (₹)', key: 'tds' },
@@ -190,6 +194,7 @@ export function ProfileSalaryTab({
         )}
 
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="sm:col-span-2 lg:col-span-3"><PayrollPfControl value={draft} policy={payrollDefaults} onChange={setDraft} disabled={!canConfigure}/></div>
           {fields.map((field) => (
             <div key={field.key}>
               <label className="block text-[12.5px] font-medium text-[#444746]">
@@ -199,7 +204,7 @@ export function ProfileSalaryTab({
                 type="number"
                 min={0}
                 value={draft[field.key]}
-                disabled={!canConfigure}
+                disabled={!canConfigure || (['employeePf','employerPf'].includes(field.key)&&!isPfEnabled(draft))}
                 onChange={(e) => updateNum(field.key, e.target.value)}
                 className="mt-1.5 h-10 w-full rounded-[8px] border border-[#d6dce4] px-3 text-[14px] text-[#1f1f1f] tabular-nums outline-none focus:border-[#0b57d0]"
               />

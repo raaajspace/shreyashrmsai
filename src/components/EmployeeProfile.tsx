@@ -1,3 +1,4 @@
+import type {PayrollPolicy} from '../utils/payrollDivision';
 import {useDepartmentSelection} from './DepartmentsContext';
 import type { PermissionKey } from '../types/employee';
 import { useEffect, useState } from 'react';
@@ -121,6 +122,7 @@ interface EmployeeProfileProps {
   permissions?: PermissionKey[] | null;
   employee: Employee;
   pocCandidates: Employee[];
+  payrollDefaults: PayrollPolicy;
   onRestore?: () => void;
   entities: EntityRecord[];
   payslipTemplate: PayslipTemplateConfig;
@@ -179,6 +181,7 @@ export function EmployeeProfile({
   permissions,
   employee,
   pocCandidates,
+  payrollDefaults,
   onRestore,
   entities,
   payslipTemplate,
@@ -1290,6 +1293,7 @@ export function EmployeeProfile({
             <div className="space-y-6">
               <ProfileSalaryTab
                 employee={employee}
+                payrollDefaults={payrollDefaults}
                 canConfigure={can('payroll.configureSalary')}
                 canManageAdvances={can('payroll.manageAdvances')}
                 onSaveSalaryConfig={(cfg) => {
@@ -1690,6 +1694,7 @@ export function EmployeeProfile({
           {activeTab === 'revisions' && can(...tabKeys.revisions) && (
             <ProfileRevisionsTab
               employee={employee}
+              payrollDefaults={payrollDefaults}
               entityNames={entities.map(e=>e.name)}
               onAddSalaryRevision={(rev) => {
                 onAddSalaryRevision(employee.id, rev);

@@ -1,3 +1,4 @@
+import {payrollPolicy} from '../../utils/payrollDivision';
 import { useState } from 'react';
 import { Check, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
 import type { AppSettings, WorkspaceDefaults } from '../../types/employee';
@@ -23,11 +24,16 @@ export function SettingsDefaultsTab({
 
   const [draftDefaults, setDraftDefaults] = useState<WorkspaceDefaults>(defaults);
   const [savedFlag, setSavedFlag] = useState(false);
+  const policy=payrollPolicy(draftDefaults);
 
   const handleSaveDefaults = (e: React.FormEvent) => {
     e.preventDefault();
+    const policy=payrollPolicy(draftDefaults);
+    if((draftDefaults.salaryBasicPercent??50)+(draftDefaults.salaryHraPercent??40)>100){window.alert('Basic + HRA must not exceed 100%.');return;}
     onUpdateDefaults({
       ...draftDefaults,
+      salaryBasicPercent:policy.basicPercent,salaryHraPercent:policy.hraPercent,
+      pfCalculation:policy.pfCalculation,pfRatePercent:policy.pfRatePercent,pfWageCeiling:policy.pfWageCeiling,
       defaultEmployeePf: Math.max(0, Number(draftDefaults.defaultEmployeePf) || 0),
       defaultEmployerPf: Math.max(0, Number(draftDefaults.defaultEmployerPf) || 0),
       defaultPt: Math.max(0, Number(draftDefaults.defaultPt) || 0),
@@ -152,6 +158,21 @@ export function SettingsDefaultsTab({
             />
           </div>
 
+          <div className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-[#e5e8ec] p-4">
+            <h3 className="text-[15px] font-medium">Automatic payroll division</h3>
+            <p className="mt-1 text-sm text-[#5f6368]">Applies when a gross salary is entered or changed. Existing saved salary configurations and payslips are not changed.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <label className="text-sm">Basic (%)<input type="number" min={0} max={100} step="0.01" value={draftDefaults.salaryBasicPercent??50} onChange={e=>setDraftDefaults(p=>({...p,salaryBasicPercent:Number(e.target.value)}))} className="mt-1 h-10 w-full rounded-xl border px-3"/></label>
+              <label className="text-sm">HRA (%)<input type="number" min={0} max={100} step="0.01" value={draftDefaults.salaryHraPercent??40} onChange={e=>setDraftDefaults(p=>({...p,salaryHraPercent:Number(e.target.value)}))} className="mt-1 h-10 w-full rounded-xl border px-3"/></label>
+              <label className="text-sm">DA / Other (%)<output className="mt-1 flex h-10 w-full items-center rounded-xl border bg-[#f8fafd] px-3">{100-policy.basicPercent-policy.hraPercent}</output></label>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <label className="text-sm">PF contribution method<select value={policy.pfCalculation} onChange={e=>setDraftDefaults(p=>({...p,pfCalculation:e.target.value as WorkspaceDefaults['pfCalculation']}))} className="mt-1 h-10 w-full rounded-xl border px-3"><option value="fixed">Fixed workspace amounts</option><option value="basic-capped">Percentage of capped Basic</option><option value="basic-uncapped">Percentage of Basic</option><option value="manual">Manual amounts per employee</option></select></label>
+              {(policy.pfCalculation==='basic-capped'||policy.pfCalculation==='basic-uncapped')&&<label className="text-sm">PF rate (%) each<input type="number" min={0} max={100} step="0.01" value={policy.pfRatePercent} onChange={e=>setDraftDefaults(p=>({...p,pfRatePercent:Number(e.target.value)}))} className="mt-1 h-10 w-full rounded-xl border px-3"/></label>}
+              {policy.pfCalculation==='basic-capped'&&<label className="text-sm">PF wage ceiling (₹)<input type="number" min={1} value={policy.pfWageCeiling} onChange={e=>setDraftDefaults(p=>({...p,pfWageCeiling:Number(e.target.value)}))} className="mt-1 h-10 w-full rounded-xl border px-3"/></label>}
+            </div>
+            <p className="mt-2 text-xs text-[#5f6368]">These are your approved payroll settings. HR specifies PF applicability for each employee.</p>
+          </div>
           <div>
             <label className="block text-[13px] font-medium text-[#444746]">
               Default Professional Tax (₹)

@@ -76,12 +76,15 @@ import { PayslipDocument } from './PayslipDocument';
 import { CustomFieldsSection, CustomizeFieldsButton } from './CustomFieldsSection';
 import { buildRecordKey } from '../utils/customFields';
 import { FinalSettlementTab } from './FinalSettlementTab';
+import {grossOf,withGross,editEarnings,editPf,isPfEnabled,type PayrollPolicy} from '../utils/payrollDivision';
+import {PayrollPfControl} from './PayrollPfControl';
 
 interface PayrollGeneratorViewProps {
   employees: Employee[];
   entities: EntityRecord[];
   payslipTemplate: PayslipTemplateConfig;
   payrollRuns: PayrollRunRecord[];
+  payrollDefaults:PayrollPolicy;
   managedAssets?: ManagedAsset[];
   canGenerate: boolean;
   canUnlockPayroll?: boolean;
@@ -137,6 +140,7 @@ export function PayrollGeneratorView({
   entities,
   payslipTemplate,
   payrollRuns,
+  payrollDefaults,
   managedAssets = [],
   canGenerate,
   canUnlockPayroll = true,
@@ -363,7 +367,7 @@ export function PayrollGeneratorView({
     if (!file) return;
     try {
       const text = await file.text();
-      const result = parseSalaryFileCsv(text, eligibleEmployees, monthValue, totalDays);
+      const result = parseSalaryFileCsv(text, eligibleEmployees, monthValue, totalDays,payrollDefaults);
       if (result.error) {
         setUploadSummary(result);
         showToast(result.error);
@@ -588,8 +592,8 @@ export function PayrollGeneratorView({
       hra: row.hra,
       otherAllowances: row.otherAllowances,
       additions: row.additions.filter((i) => i.label.trim() && i.amount > 0),
-      employeePf: row.employeePf,
-      employerPf: row.employerPf,
+      employeePf: isPfEnabled(row)?row.employeePf:0,
+      employerPf: isPfEnabled(row)?row.employerPf:0,
       tds: row.tds,
       pt: row.pt,
       lopDeduction: calc.lopDeduction,
@@ -2114,6 +2118,9 @@ export function PayrollGeneratorView({
                   <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#5f6368]">
                     Core Earnings
                   </p>
+                  <label className="mt-2 block text-[12px] font-medium text-[#5f6368]">Gross Salary (₹, before additions)
+                    <input type="number" min={0} value={grossOf(editDraft)} onChange={e=>{const {grossSalary,...next}=withGross(editDraft,Number(e.target.value)||0,payrollDefaults);setEditDraft(next);}} className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"/>
+                  </label>
                   <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">Basic (₹)</label>
@@ -2122,7 +2129,7 @@ export function PayrollGeneratorView({
                         min={0}
                         value={editDraft.basicSalary}
                         onChange={(e) =>
-                          setEditDraft({ ...editDraft, basicSalary: Number(e.target.value) || 0 })
+                          setEditDraft(editEarnings(editDraft,'basicSalary',Number(e.target.value)||0,payrollDefaults))
                         }
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
@@ -2134,24 +2141,21 @@ export function PayrollGeneratorView({
                         min={0}
                         value={editDraft.hra}
                         onChange={(e) =>
-                          setEditDraft({ ...editDraft, hra: Number(e.target.value) || 0 })
+                          setEditDraft(editEarnings(editDraft,'hra',Number(e.target.value)||0,payrollDefaults))
                         }
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
                     </div>
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">
-                        Special / Other Allowances (₹)
+                        DA / Other Allowances (₹)
                       </label>
                       <input
                         type="number"
                         min={0}
                         value={editDraft.otherAllowances}
                         onChange={(e) =>
-                          setEditDraft({
-                            ...editDraft,
-                            otherAllowances: Number(e.target.value) || 0,
-                          })
+                          setEditDraft(editEarnings(editDraft,'otherAllowances',Number(e.target.value)||0,payrollDefaults))
                         }
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
@@ -2233,6 +2237,7 @@ export function PayrollGeneratorView({
                   <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#5f6368]">
                     Statutory &amp; Deductions
                   </p>
+                  <div className="mt-2"><PayrollPfControl value={editDraft} onChange={setEditDraft} policy={payrollDefaults} monthlyOnly/></div>
                   <div className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div>
                       <label className="text-[12px] font-medium text-[#5f6368]">TDS / Tax (₹)</label>
@@ -2251,9 +2256,10 @@ export function PayrollGeneratorView({
                       <input
                         type="number"
                         min={0}
-                        value={editDraft.employeePf}
+                        disabled={!isPfEnabled(editDraft)}
+                        value={isPfEnabled(editDraft)?editDraft.employeePf:0}
                         onChange={(e) =>
-                          setEditDraft({ ...editDraft, employeePf: Number(e.target.value) || 0 })
+                          setEditDraft(editPf(editDraft,'employeePf',Number(e.target.value)||0))
                         }
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />
@@ -2263,9 +2269,10 @@ export function PayrollGeneratorView({
                       <input
                         type="number"
                         min={0}
-                        value={editDraft.employerPf}
+                        disabled={!isPfEnabled(editDraft)}
+                        value={isPfEnabled(editDraft)?editDraft.employerPf:0}
                         onChange={(e) =>
-                          setEditDraft({ ...editDraft, employerPf: Number(e.target.value) || 0 })
+                          setEditDraft(editPf(editDraft,'employerPf',Number(e.target.value)||0))
                         }
                         className="mt-1 h-9 w-full rounded-xl border border-[#dce2ea] px-3 text-[13.5px] tabular-nums outline-none focus:border-[#0b57d0]"
                       />

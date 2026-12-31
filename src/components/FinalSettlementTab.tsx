@@ -1,3 +1,4 @@
+import {isPfEnabled} from '../utils/payrollDivision';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -209,8 +210,8 @@ export function FinalSettlementTab({
       });
     }
 
-    const empPf = elig.eligible ? activeEmp.salaryConfig.employeePf || 0 : 0;
-    const emprPf = elig.eligible ? activeEmp.salaryConfig.employerPf || 0 : 0;
+    const empPf = elig.eligible && isPfEnabled(activeEmp.salaryConfig) ? activeEmp.salaryConfig.employeePf || 0 : 0;
+    const emprPf = elig.eligible && isPfEnabled(activeEmp.salaryConfig) ? activeEmp.salaryConfig.employerPf || 0 : 0;
     const tds = elig.eligible ? activeEmp.salaryConfig.tds || 0 : 0;
     const pt = elig.eligible ? activeEmp.salaryConfig.pt || 0 : 0;
 

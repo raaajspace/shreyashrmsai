@@ -1,3 +1,4 @@
+import {importedEarnings,importedPf,parsePfChoice,isPfEnabled,payrollPolicy,type PayrollPolicy} from './payrollDivision.ts';
 import {departmentOptions,isAssignableDepartment,type DepartmentRecord} from './departments.ts';
 import type {
   BloodGroup,
@@ -66,7 +67,8 @@ export const BULK_IMPORT_COLUMNS: BulkImportColumn[] = [
   { key: 'grossSalary', header: 'Gross Salary', aliases: ['gross', 'monthly gross', 'ctc monthly'], example1: '', example2: '' },
   { key: 'basicSalary', header: 'Basic Salary', aliases: ['basic'], example1: '', example2: '' },
   { key: 'hra', header: 'HRA', aliases: ['house rent allowance'], example1: '', example2: '' },
-  { key: 'otherAllowances', header: 'Other / Special Allowances', aliases: ['other allowances', 'special allowance'], example1: '', example2: '' },
+  { key: 'otherAllowances', header: 'Other / Special Allowances', aliases: ['other allowances', 'special allowance','da','dearness allowance','da other allowances'], example1: '', example2: '' },
+  { key: 'pfEnabled', header: 'PF Applicable (Yes/No)', aliases: ['pf applicable', 'pf enabled', 'pf opted', 'pf inclusion','pf opt in','provident fund applicable'], example1: '', example2: '' },
   { key: 'employeePf', header: 'Employee PF', aliases: ['pf', 'emp pf'], example1: '', example2: '' },
   { key: 'employerPf', header: 'Employer PF', aliases: ['empr pf'], example1: '', example2: '' },
   { key: 'tds', header: 'TDS', aliases: ['income tax'], example1: '', example2: '' },
@@ -123,6 +125,8 @@ export interface BulkImportRowData {
   otherAllowances: number;
   employeePf: number;
   employerPf: number;
+  pfEnabled?: boolean;
+  pfManual?: boolean;
   tds: number;
   pt: number;
   workingDays: number;
@@ -318,7 +322,7 @@ function matchShirt(raw: string): ShirtSize {
 
 export function parseCsvToStagedRows(
   rawText: string,
-  defaultWorkingDays = 30, departments:DepartmentRecord[]=[], entities:{id:string;name:string}[]=[]
+  defaultWorkingDays = 30, departments:DepartmentRecord[]=[], entities:{id:string;name:string}[]=[], defaults?:Partial<PayrollPolicy>
 ): { rows: StagedImportRow[]; error?: string } {
   const matrix = parseCsvMatrix(rawText);
   if (matrix.length < 2) {
@@ -365,17 +369,9 @@ export function parseCsvToStagedRows(
 
     const rawFirst = get('firstName');
     const rawLast = get('lastName');
-    const grossRaw = parseNumberCell(get('grossSalary'), 0);
-    const basicRaw = parseNumberCell(get('basicSalary'), 0);
-    const hraRaw = parseNumberCell(get('hra'), 0);
-    const otherRaw = parseNumberCell(get('otherAllowances'), 0);
-
-    const gross =
-      grossRaw > 0 ? grossRaw : basicRaw + hraRaw + otherRaw > 0 ? basicRaw + hraRaw + otherRaw : 40000;
-    const basic = basicRaw > 0 ? basicRaw : Math.round(gross * 0.45);
-    const hra = hraRaw > 0 ? hraRaw : Math.round(gross * 0.25);
-    const other = otherRaw > 0 ? otherRaw : Math.max(0, gross - basic - hra);
-
+    const optional=(key:string)=>get(key)===''?undefined:parseNumberCell(get(key),0);
+    const salary=importedEarnings(optional('grossSalary'),optional('basicSalary'),optional('hra'),optional('otherAllowances'),defaults);
+    const contribution=importedPf({...salary,employeePf:0,employerPf:0},parsePfChoice(get('pfEnabled')),optional('employeePf'),optional('employerPf'),defaults);
     const phone = get('phone');
     const entity=matchEntity(get('entity'),entities);
     const data: BulkImportRowData = {
@@ -414,14 +410,9 @@ export function parseCsvToStagedRows(
       upiId: get('upiId'),
       aadharNumber: get('aadharNumber'),
       panNumber: get('panNumber').toUpperCase(),
-      grossSalary: gross,
-      basicSalary: basic,
-      hra,
-      otherAllowances: other,
-      employeePf: parseNumberCell(get('employeePf'), 1800),
-      employerPf: parseNumberCell(get('employerPf'), 1800),
+      ...contribution,
       tds: parseNumberCell(get('tds'), 0),
-      pt: parseNumberCell(get('pt'), 200),
+      pt: parseNumberCell(get('pt'), salary.grossSalary > 0 ? payrollPolicy(defaults).defaultPt : 0),
       workingDays: Math.max(1, Math.min(31, parseNumberCell(get('workingDays'), defaultWorkingDays))),
       insuranceProvider: get('insuranceProvider'),
       insurancePolicyNumber: get('insurancePolicyNumber'),
@@ -538,8 +529,10 @@ export function buildActiveEmployeeFromImport(
       basicSalary: Math.max(0, row.basicSalary),
       hra: Math.max(0, row.hra),
       otherAllowances: Math.max(0, row.otherAllowances),
-      employeePf: Math.max(0, row.employeePf),
-      employerPf: Math.max(0, row.employerPf),
+      employeePf: isPfEnabled(row) ? Math.max(0,row.employeePf) : 0,
+      employerPf: isPfEnabled(row) ? Math.max(0,row.employerPf) : 0,
+      ...(row.pfEnabled!==undefined?{pfEnabled:row.pfEnabled}:{}),
+      ...(row.pfManual!==undefined?{pfManual:row.pfManual}:{}),
       tds: Math.max(0, row.tds),
       pt: Math.max(0, row.pt),
       workingDays: Math.max(1, Math.min(31, row.workingDays || 30)),
