@@ -7,8 +7,8 @@ import type {createMysqlStore} from './mysqlStore.ts';
 type Store=ReturnType<typeof createMysqlStore>;
 type Person=Record<string,any>;
 type Session={data:Record<string,any>;e:Person;a?:{revision:string};sessionKey?:string;expires?:number};
-type State={announcements:any[];posts:any[];messages:any[];requests:any[];settings:{version:string;url:string;notes:string;mandatory:boolean;posting:boolean;chatEnabled:boolean};saved:Record<string,string[]>;blocked:Record<string,string[]>;devices:Record<string,any>;donors:Record<string,any>;favorites:Record<string,string[]>;recommendations:any[]};
-const empty=():State=>({announcements:[],posts:[],messages:[],requests:[],settings:{version:'',url:'',notes:'',mandatory:false,posting:true,chatEnabled:false},saved:{},blocked:{},devices:{},donors:{},favorites:{},recommendations:[]});
+type State={announcements:any[];posts:any[];messages:any[];requests:any[];settings:{version:string;url:string;notes:string;mandatory:boolean;posting:boolean;chatEnabled:boolean};saved:Record<string,string[]>;blocked:Record<string,string[]>;devices:Record<string,any>;donors:Record<string,any>;favorites:Record<string,string[]>;recommendations:any[];notificationSeen:Record<string,string[]>;following:Record<string,string[]>;socialProfiles:Record<string,{bio:string;cover:string}>};
+const empty=():State=>({announcements:[],posts:[],messages:[],requests:[],settings:{version:'',url:'',notes:'',mandatory:false,posting:true,chatEnabled:false},saved:{},blocked:{},devices:{},donors:{},favorites:{},recommendations:[],notificationSeen:{},following:{},socialProfiles:{}});
 const arr=(v:any):any[]=>Array.isArray(v)?v:[];
 const active=(d:Record<string,any>)=>arr(d.employees).filter(e=>e.status==='Active');
 const stamp=()=>new Date().toISOString();
@@ -39,11 +39,28 @@ async function transact(store:Store,workspace:string,fn:(s:State)=>void){
  throw Error('Please retry; another change is saving.');
 }
 function error(res:Response,e:unknown){res.status(400).json({error:e instanceof Error&&/^(Invalid|Enter|Use|Please|App |Posting|Not |Message|Only|No |This |Select|Storage)/.test(e.message)?e.message:'Action unavailable. Please try again.'});}
+// Derive inbox entries from existing authorized data; only read receipts are added to Squad storage.
+function inbox(s:State,session:Session,now=stamp()){
+ const {e,data}=session,people=directory(data),ids=new Set(people.map(p=>p.id)),blocked=arr(s.blocked[e.id]);
+ const out:any[]=[];
+ const add=(id:string,title:string,text:string,createdAt:string,route:string,targetId:string,extra:any={})=>out.push({id,title,text,createdAt,route,targetId,...extra,read:arr(s.notificationSeen[e.id]).includes(id)});
+ for(const a of s.announcements.filter(a=>visible(a,e,now)))add(a.id,a.title,a.text,a.createdAt,a.route||'announcement',a.id,{image:a.image,link:a.link,kind:a.kind});
+ for(const m of s.messages.filter(m=>m.to===e.id&&ids.has(m.from)&&!blocked.includes(m.from)))add('msg:'+m.id,'New message',people.find(p=>p.id===m.from)?.name||'Squad member',m.createdAt,'connect',m.from);
+ for(const p of s.posts.filter(p=>postVisible(p,ids,now)&&!blocked.includes(p.authorId))){
+  if(p.authorId===e.id)for(const c of arr(p.comments).filter(c=>c.authorId!==e.id&&ids.has(c.authorId)&&!blocked.includes(c.authorId)))add('comment:'+c.id,'New comment',c.text,c.createdAt,'feed',p.id);
+  if(p.authorId!==e.id&&arr(p.tags).includes(e.id))add('tag:'+p.id,'You were tagged',p.text,p.createdAt,'feed',p.id);
+ }
+ for(const p of people.filter(p=>p.id!==e.id&&(p.birthday||p.anniversary)))add('celebrate:'+p.id+':'+now.slice(0,10),p.birthday?'Birthday today':'Work anniversary',p.name,now.slice(0,10)+'T00:00:00.000Z','directory',p.id);
+ for(const p of arr(e.payslips).filter(p=>p.status!=='Draft'&&p.status!=='Reversed'))add('pay:'+p.id,'Payslip available',p.month||'',p.publishedAt||p.createdAt||p.month||'','payslips',p.id);
+ for(const r of arr(data.employeeRequests).filter(r=>r.employeeId===e.id&&r.status!=='Pending'))add('req:'+r.id+':'+r.status,'Request · '+r.status,r.subject||r.leaveType||'Request update',r.reviewedAt||r.updatedAt||r.createdAt||'',r.requestType==='leave'?'leave':r.requestType==='bank-update'?'bank':'requests',r.id);
+ for(const r of arr(data.reimbursements).filter(r=>r.employeeId===e.id&&r.status!=='Pending'))add('claim:'+r.id+':'+r.status,'Claim · '+r.status,r.eventName||'',r.updatedAt||r.createdAt||'','reimbursements',r.id);
+ return out.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,500);
+}
 function userView(s:State,session:Session){
  const {data,e}=session,people=directory(data),ids=new Set(people.map(p=>p.id)),now=stamp();
  const blocked=new Set(s.blocked[e.id]||[]);
- return {people,announcements:s.announcements.filter(a=>visible(a,e,now)).map(({deliveries,...a})=>a).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.createdAt.localeCompare(a.createdAt)),settings:{...s.settings,secureConnectUrl:privateConnectUrl(),pushConfigured:!!pushCredentials(),placesConfigured:!!process.env.SQUAD_PLACES_API_KEY},donor:s.donors[e.id]||null,recommendations:s.recommendations.filter(r=>r.enabled!==false),favorites:arr(s.favorites[e.id]),
- posts:s.posts.filter(p=>postVisible(p,ids,now)&&!blocked.has(p.authorId)).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.createdAt.localeCompare(a.createdAt)).map(p=>({...p,reports:undefined,likes:p.likes?.length||0,liked:arr(p.likes).includes(e.id),saved:arr(s.saved[e.id]).includes(p.id),reactions:Object.entries(p.reactions||{}).reduce((a,[_,v])=>({...a,[String(v)]:(a[String(v)]||0)+1}),{} as Record<string,number>),myReaction:p.reactions?.[e.id],comments:arr(p.comments).filter(c=>ids.has(c.authorId)&&!blocked.has(c.authorId))})),
+ return {people:people.map(p=>({...p,social:{bio:s.socialProfiles[p.id]?.bio||"",cover:s.socialProfiles[p.id]?.cover||"",following:arr(s.following[p.id]).filter(id=>ids.has(id)).length,followers:people.filter(x=>arr(s.following[x.id]).includes(p.id)).length}})),notifications:inbox(s,session,now),following:arr(s.following[e.id]),followers:people.filter(p=>arr(s.following[p.id]).includes(e.id)).map(p=>p.id),announcements:s.announcements.filter(a=>visible(a,e,now)).map(({deliveries,...a})=>a).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.createdAt.localeCompare(a.createdAt)),settings:{...s.settings,secureConnectUrl:privateConnectUrl(),pushConfigured:!!pushCredentials(),placesConfigured:!!process.env.SQUAD_PLACES_API_KEY},donor:s.donors[e.id]||null,recommendations:s.recommendations.filter(r=>r.enabled!==false),favorites:arr(s.favorites[e.id]),
+ posts:s.posts.filter(p=>postVisible(p,ids,now)&&!blocked.has(p.authorId)).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||b.createdAt.localeCompare(a.createdAt)).map(p=>({...p,reports:undefined,votes:undefined,poll:arr(p.options).map(option=>({option,count:Object.values(p.votes||{}).filter(v=>v===option).length})),myVote:p.votes?.[e.id],repost:p.repostOf?(()=>{const original=s.posts.find(o=>o.id===p.repostOf&&postVisible(o,ids,now)&&!blocked.has(o.authorId));return original?{id:original.id,authorId:original.authorId,text:original.text,image:original.image,media:original.media}:null})():undefined,likes:p.likes?.length||0,liked:arr(p.likes).includes(e.id),saved:arr(s.saved[e.id]).includes(p.id),reactions:Object.entries(p.reactions||{}).reduce((a,[_,v])=>({...a,[String(v)]:(a[String(v)]||0)+1}),{} as Record<string,number>),myReaction:p.reactions?.[e.id],comments:arr(p.comments).filter(c=>ids.has(c.authorId)&&!blocked.has(c.authorId))})),
  messages:s.messages.filter(m=>((m.from===e.id&&ids.has(m.to))||(m.to===e.id&&ids.has(m.from)))&&!blocked.has(m.from)&&!blocked.has(m.to)),
  requests:s.requests.filter(r=>!r.hidden&&ids.has(r.authorId)).map(r=>({...r,responses:arr(r.responses).filter(c=>ids.has(c.authorId)),votes:r.options?arr(r.options).map((option:string)=>({option,count:Object.values(r.votes||{}).filter(x=>x===option).length})):undefined,myVote:r.votes?.[e.id],matches:r.authorId===e.id&&r.kind==='Blood donation'?Object.entries(s.donors).filter(([id,d]:any)=>ids.has(id)&&id!==e.id&&d.group===r.bloodGroup&&d.available&&d.share).map(([id])=>id):undefined})),blocked:[...blocked]};
 }
@@ -61,7 +78,13 @@ export function installSquadEmployee(app:Express,store:Store,workspace:string,au
   const s=await transact(store,workspace,s=>{
    const p=s.posts.find(p=>p.id===id&&postVisible(p,ids,now)),r=s.requests.find(r=>r.id===id&&!r.hidden);
    switch(b.action){
-    case 'post':{if(!s.settings.posting)throw Error('Posting is disabled.');const text=clean(b.text||''),image=photo(b.image);if(!text&&!image&&!attachments.length)throw Error('Enter text or attach media.');const tags=arr(b.tags).filter(x=>typeof x==='string'&&ids.has(x)).slice(0,20);s.posts.unshift({id:randomUUID(),authorId:e.id,text,image,media:attachments,tags,story:b.story===true,createdAt:now,expires:b.story===true?new Date(Date.now()+86400000).toISOString():'',likes:[],comments:[],reports:[]});break;}
+    case 'notification-read':{if(!inbox(s,session,now).some(n=>n.id===id))throw Error('Not found.');s.notificationSeen[e.id]=[...new Set([...arr(s.notificationSeen[e.id]),id])].slice(-2000);break;}
+    case 'social-profile':{const old=s.socialProfiles[e.id]||{bio:'',cover:''};s.socialProfiles[e.id]={bio:typeof b.bio==='string'?clean(b.bio,300):old.bio,cover:typeof b.cover==='string'?photo(b.cover):old.cover};break;}
+    case 'follow':{if(!ids.has(id)||id===e.id)throw Error('Invalid recipient.');s.following[e.id]=arr(s.following[e.id]).includes(id)?arr(s.following[e.id]).filter(x=>x!==id):[...arr(s.following[e.id]),id];break;}
+
+    case 'post':{if(!s.settings.posting)throw Error('Posting is disabled.');const text=clean(b.text||''),image=photo(b.image);const options=[...new Set(arr(b.options).map(x=>required(x,80)))].slice(0,6);if(options.length===1)throw Error('Enter at least two poll options.');if(!text&&!image&&!attachments.length&&!options.length)throw Error('Enter text or attach media.');const tags=arr(b.tags).filter(x=>typeof x==='string'&&ids.has(x)).slice(0,20);s.posts.unshift({id:randomUUID(),authorId:e.id,text,image,media:attachments,tags,options,votes:{},story:b.story===true,createdAt:now,expires:b.story===true?new Date(Date.now()+86400000).toISOString():'',likes:[],comments:[],reports:[]});break;}
+    case 'feed-vote':{if(!p||!arr(p.options).includes(b.option))throw Error('Invalid poll option.');p.votes={...(p.votes||{}),[e.id]:b.option};break;}
+    case 'repost':{if(!s.settings.posting||!p||p.story||p.expires||p.repostOf)throw Error('Invalid post.');s.posts.unshift({id:randomUUID(),authorId:e.id,text:clean(b.text||'',3000),repostOf:p.id,createdAt:now,likes:[],comments:[],reports:[]});break;}
     case 'reaction':if(!p||!['❤️','👍','🎉','🔥','👏'].includes(b.emoji))throw Error('Invalid reaction.');p.reactions={...(p.reactions||{}),[e.id]:b.emoji};break;
     case 'like':if(!p)throw Error('Not found.');p.likes=arr(p.likes).includes(e.id)?arr(p.likes).filter(x=>x!==e.id):[...arr(p.likes),e.id];break;
     case 'comment':if(!p)throw Error('Not found.');if(arr(p.comments).length>=200)throw Error('Storage limit reached.');p.comments=[...arr(p.comments),{id:randomUUID(),authorId:e.id,text:required(b.text,1000),replyTo:arr(p.comments).some(c=>c.id===b.replyTo)?b.replyTo:undefined,createdAt:now}];break;
@@ -94,7 +117,7 @@ export function installSquadAdmin(app:Express,store:Store,workspace:string,hrms:
    if(b.action==='announcement'){
     const kind=required(b.kind,30),target=required(b.target,20),start=date(b.start),end=date(b.end);
     if(!['notification','popup','banner'].includes(kind)||!['all','company','department','employee'].includes(target)||start&&end&&start>=end)throw Error('Invalid announcement.');
-    const record={id:randomUUID(),kind,title:required(b.title,160),text:clean(b.text||''),image:photo(b.image),link:url(b.link),target,value:target==='all'?'':required(b.value,150),start,end,frequency:['once','daily','launch'].includes(b.frequency)?b.frequency:'once',pinned:b.pinned===true,enabled:true,push:b.push===true,deliveries:{},createdAt:stamp()};
+    const record={id:randomUUID(),kind,title:required(b.title,160),text:clean(b.text||''),image:photo(b.image),link:url(b.link),route:['home','directory','connect','feed','life','profile','documents','payslips','insurance','bank','reimbursements','leave','requests'].includes(b.route)?b.route:'announcement',target,value:target==='all'?'':required(b.value,150),start,end,frequency:['once','daily','launch'].includes(b.frequency)?b.frequency:'once',pinned:b.pinned===true,enabled:true,push:b.push===true,deliveries:{},createdAt:stamp()};
     s.announcements.unshift(record);
    }else if(b.action==='toggle'){const a=s.announcements.find(a=>a.id===b.id);if(!a)throw Error('Not found.');a.enabled=!a.enabled;}
    else if(b.action==='settings'){s.settings={version:clean(b.version||'',32),url:url(b.url),notes:clean(b.notes||'',1200),mandatory:b.mandatory===true,posting:b.posting!==false,chatEnabled:b.chatEnabled===true};}

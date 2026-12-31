@@ -30,10 +30,32 @@ test('separate app store enforces employee identity, admin permission, targeting
   assert.equal((await req(adm,{action:'announcement',kind:'popup',target:'company',value:'B',title:'Test banner'},null,true)).status,200);
   assert.equal((await (await req(emp,undefined,'a')).json()).announcements.length,0);
   assert.equal((await (await req(emp,undefined,'b')).json()).announcements.length,1);
+  const notice=(await(await req(emp,undefined,'b')).json()).notifications[0];
+  assert.equal(notice.read,false);assert.equal(notice.route,'announcement');
+  assert.equal((await req(emp,{action:'notification-read',id:notice.id},'a')).status,400);
+  assert.equal((await req(emp,{action:'notification-read',id:notice.id},'b')).status,200);
+  assert.equal((await(await req(emp,undefined,'b')).json()).notifications[0].read,true);
+  assert.equal((await(await req(emp,undefined,'c')).json()).notifications[0].read,false);
+  assert.equal((await req(emp,{action:'follow',id:'b'},'a')).status,200);
+  assert.deepEqual((await(await req(emp,undefined,'a')).json()).following,['b']);
+  assert.equal((await req(emp,{action:'social-profile',bio:'Alpha bio',employeeId:'b'},'a')).status,200);
+  const profiles=(await(await req(emp,undefined,'b')).json()).people;
+  assert.equal(profiles.find(p=>p.id==='a').social.bio,'Alpha bio');assert.equal(profiles.find(p=>p.id==='b').social.bio,'');
+
+
   assert.equal((await req(emp,{action:'post',text:'Hello',authorId:'b'},'a')).status,200);
   const feed=await (await req(emp,undefined,'b')).json(),post=feed.posts[0];assert.equal(post.authorId,'a');
   assert.equal((await req(emp,{action:'delete',id:post.id},'b')).status,400);
   assert.equal((await req(emp,{action:'like',id:post.id},'b')).status,200);
+  const withPoll=await(await req(emp,{action:'post',text:'Lunch?',options:['Dosa','Rice']},'a')).json();
+  const pollPost=withPoll.posts.find(p=>p.text==='Lunch?');
+  assert.equal((await req(emp,{action:'feed-vote',id:pollPost.id,option:'Invalid'},'b')).status,400);
+  const voted=await(await req(emp,{action:'feed-vote',id:pollPost.id,option:'Dosa'},'b')).json();
+  assert.equal(voted.posts.find(p=>p.id===pollPost.id).poll[0].count,1);
+  assert.equal(voted.posts.find(p=>p.id===pollPost.id).votes,undefined);
+  const reposted=await(await req(emp,{action:'repost',id:post.id,text:'Sharing'},'b')).json();
+  assert.equal(reposted.posts.find(p=>p.repostOf===post.id).repost.id,post.id);
+
   assert.equal((await req(emp,{action:'message',to:'b',text:'hello'},'a')).status,400);
   assert.equal((await req(adm,{action:'settings',chatEnabled:true},null,true)).status,200);
   assert.equal((await req(emp,{action:'message',to:'b',text:'hello'},'a')).status,200);
@@ -52,7 +74,7 @@ test('separate app store enforces employee identity, admin permission, targeting
   const vote=await(await req(emp,{action:'vote',id:poll.requests[0].id,option:'Dosa'},'b')).json();
   assert.deepEqual(vote.requests[0].votes,[{option:'Dosa',count:1},{option:'Rice',count:0}]);
   assert.equal((await req(emp,{action:'reaction',id:post.id,emoji:'🎉'},'b')).status,200);
-  assert.deepEqual((await(await req(emp,undefined,'a')).json()).posts[0].reactions,{'🎉':1});
+  assert.deepEqual((await(await req(emp,undefined,'a')).json()).posts.find(p=>p.id===post.id).reactions,{'🎉':1});
   assert.deepEqual(fixture,original);assert.equal(row.snapshot.workspaceKey,'qa');
  }finally{listener.close();await once(listener,'close');}
 });

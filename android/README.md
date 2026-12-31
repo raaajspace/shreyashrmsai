@@ -46,3 +46,19 @@ The employee app no longer instantiates a WebView. It uses Kotlin and Android SD
 - Home, directory (search/grid/list/filter/sort), Connect (existing server chat, not E2EE), Feed (media uploads, video, reactions, comments), Life (requests, matching, polls, rides, recommendations), notifications, profile, documents/assets, payslips, insurance, bank requests, leave, reimbursements and team requests use existing employee APIs. PDF payslip is a native summary, not an identical replica of the dashboard print template. Document PDF preview shows the first page; download provides the original file.
 - Optional Firebase source flavor is included; Firebase project configuration, delivery and Android device QA are required. Standalone APK has no background FCM delivery. Secure messaging/calls require a configured external secure communication service. Pin/archive and notification read markers are local to this device. No Signal-like encryption, presence, or calling implementation is claimed.
 - Test version 3.0-native-test / code 5; existing package and same test signing key as 2.2 if available. Physical Android device tests and measured performance are required before production rollout.
+
+## 3.1 Compose test
+The shell, photo hero, notification stack and Feed use Jetpack Compose. Existing
+Directory, Connect, Life and HR services are hosted as native Android Views
+inside the Compose shell for compatibility; they do not use a WebView.
+The existing employee authentication and API origin are unchanged. No SQL
+migration is required; the backend stores new inbox receipts/follow lists/poll
+metadata in the existing separate Squad snapshot using its compare-and-swap
+write path. Deploy the PR's backend before testing cross-device notifications.
+
+Run `gradle :app:assembleStandaloneDebug` from this directory using JDK 17,
+Gradle 8.9 and Android SDK 35. The PR workflow builds and uploads a
+debug-signed APK; a CI-generated debug key is different from the prior
+locally signed APK unless explicitly configured. Do not uninstall an existing
+app without understanding that its device-local session/preferences will be lost.
+Firebase background delivery requires the existing Firebase flavor configuration.

@@ -47,7 +47,7 @@ class SquadMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         FirebasePush.channel(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) return
-        val intent = PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val intent = PendingIntent.getActivity(this,(message.data["announcementId"]?:message.messageId?:"").hashCode(),Intent(this,MainActivity::class.java).putExtra("announcementId",message.data["announcementId"]).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = Notification.Builder(this,"squad_updates").setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Shreyas Squad").setContentText("You have a new company update.").setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(intent).build()
         getSystemService(NotificationManager::class.java).notify((message.messageId ?: System.nanoTime().toString()).hashCode(),n)
     }

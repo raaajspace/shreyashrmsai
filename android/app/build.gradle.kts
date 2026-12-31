@@ -1,4 +1,4 @@
-plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 android {
     namespace = "com.shreyasgroup.squad"
     compileSdk = 35
@@ -6,8 +6,8 @@ android {
         applicationId = "com.shreyasgroup.squad"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "3.0-native-test"
+        versionCode = 6
+        versionName = "3.1-compose-test"
     }
     flavorDimensions += "push"
     productFlavors {
@@ -27,11 +27,20 @@ android {
             }
         }
     }
+    buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
 
-dependencies { add("firebaseImplementation", "com.google.firebase:firebase-messaging:24.1.2") }
+dependencies {
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.activity:activity-compose:1.10.0")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.animation:animation")
+    add("firebaseImplementation", "com.google.firebase:firebase-messaging:24.1.2")
+}
 
 val prepareSquadWordmark by tasks.registering(Copy::class) {
     from(rootProject.file("../src/assets/logos/shreyas_squad_logo.png"))
