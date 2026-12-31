@@ -1,3 +1,5 @@
+import {SquadNav,SquadExperience,SquadPopups,useSquad,type ExperienceTab} from './SquadExperience';
+import './squad.css';
 import {NumberInput} from './NumberInput';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -54,7 +56,7 @@ interface EmployeePortalProps {
   onSignOut: () => void;
 }
 
-type PortalTab =
+type PortalTab = ExperienceTab
   | 'profile'
   | 'documents'
   | 'payslips'
@@ -91,7 +93,11 @@ export function EmployeePortal({employeeId,onSignOut}:EmployeePortalProps){
 }
 function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalProps&{data:PortalData;mutate:(body:unknown)=>Promise<void>}) {
   const employees=[data.employee],entities=data.entities,reimbursements=data.reimbursements,requests=data.employeeRequests;
-  const [tab, setTab] = useState<PortalTab>('profile');
+  const [tab, setTab] = useState<PortalTab>('home');
+  const squad=useSquad(employeeId);
+  const [contact,setContact]=useState('');
+  const goTab=(value:PortalTab)=>{if(value!==tab){history.pushState({squadTab:value},'',location.pathname);setTab(value);window.scrollTo({top:0,behavior:'instant'});}};
+  useEffect(()=>{const pop=(e:PopStateEvent)=>{setTab(e.state?.squadTab||'home');window.scrollTo(0,0)};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[]);
   const [toast, setToast] = useState('');
   const [previewPayslip, setPreviewPayslip] = useState<PayslipRecord | null>(null);
 
@@ -402,17 +408,17 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
   const initials = `${employee.firstName[0] || ''}${employee.lastName[0] || ''}`.toUpperCase() || 'SM';
 
   return (
-    <div className="min-h-screen bg-[#f5f5f5] text-black">
+    <div className="squad-shell min-h-screen">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-black/10 bg-white/95 backdrop-blur-sm print:hidden">
+      <header className="squad-header sticky top-0 z-30 print:hidden">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <BrandMark variant="squad" size={48} />
             <div className="min-w-0">
-              <p className="truncate font-display text-[16px] font-semibold text-black">
-                Employee Portal
+              <p className="truncate font-display text-[16px] font-semibold text-white">
+                Shreyas Squad
               </p>
-              <p className="truncate text-[12px] text-neutral-600">
+              <p className="truncate text-[12px] text-neutral-400">
                 {employee.entity} · {employee.squadId}
               </p>
             </div>
@@ -432,100 +438,17 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-6">
-        {/* Welcome Hero */}
-        <section className="relative overflow-hidden rounded-[32px] bg-[#050505] p-5 sm:p-8 print:hidden">
-          <div aria-hidden="true" className="pointer-events-none absolute -top-20 right-0 h-64 w-64 rounded-full bg-[#D6155F]/20 blur-3xl"/>
-          <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="relative shrink-0">
-                <div
-                  className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-[22px] border border-black/10 font-display text-[24px] font-bold text-white"
-                  style={{ backgroundColor: employee.dpColor || '#D6155F' }}
-                >
-                  {isSafeImageOrDocUrl(employee.dpDataUrl) ? (
-                    <img
-                      src={employee.dpDataUrl}
-                      alt={getFullName(employee)}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    initials
-                  )}
-                </div>
-                <label
-                  title="Update Profile Photo"
-                  className="absolute -bottom-1 -right-1 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-white bg-[#050505] text-white shadow-sm hover:bg-neutral-800"
-                >
-                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/jpg,image/webp"
-                    onChange={handlePhotoUpload}
-                    className="sr-only"
-                  />
-                </label>
-              </div>
-              <div className="min-w-0">
-                <p className="text-[12.5px] font-bold text-[#FFD21F]">
-                  {employee.squadId} · {employee.employmentType}
-                </p>
-                <h1 className="break-words font-display text-3xl font-extrabold tracking-[-0.04em] text-white sm:text-4xl">
-                  Hola {employee.firstName}!
-                </h1>
-                <p className="break-words text-[13.5px] text-neutral-300">
-                  {employee.designation} · {employee.department}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3 text-center sm:min-w-[280px]">
-              <div className="rounded-2xl border border-white/10 bg-white/10 px-2 py-3">
-                <p className="font-display text-2xl font-bold text-white tabular-nums">
-                  {myPayslips.length}
-                </p>
-                <p className="text-[11px] text-neutral-300">Payslips</p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-white/10 px-2 py-3">
-                <p className="font-display text-2xl font-bold text-[#FFD21F] tabular-nums">
-                  {myReimbursements.filter((r) => r.status === 'Pending').length}
-                </p>
-                <p className="text-[11px] text-neutral-300">Pending Claims</p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-white/10 px-2 py-3">
-                <p className="font-display text-2xl font-bold text-white tabular-nums">
-                  {myRequests.filter((r) => r.status === 'Pending').length}
-                </p>
-                <p className="text-[11px] text-neutral-300">Open Requests</p>
-              </div>
-            </div>
-          </div>
-
-        </section>
-        <nav className="flex flex-wrap gap-2 rounded-[24px] border border-black/10 bg-white p-3 print:hidden" aria-label="Portal sections">
-            {tabs.map((item) => {
-              const Icon = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  aria-current={active?'page':undefined}
-                  className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-semibold transition-colors ${
-                    active
-                      ? 'bg-[#050505] text-white'
-                      : 'text-neutral-700 hover:bg-[#f4f4f4]'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-        </nav>
-
+      <main className="squad-main mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-6">
+        {tab==='home'&&<section className="squad-hero relative overflow-hidden print:hidden">
+          <div className="squad-hero-image">{isSafeImageOrDocUrl(employee.dpDataUrl)?<img src={employee.dpDataUrl} alt={getFullName(employee)} className="h-full w-full object-cover"/>:<div className="squad-hero-initials">{initials}</div>}</div>
+          <div className="squad-hero-fade"/>
+          <label title="Update Profile Photo" className="squad-camera"><Camera size={20}/><input type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoUpload} className="sr-only"/></label>
+          <div className="squad-hero-copy"><small>{employee.entity} · {employee.squadId}</small><h1>Hola,<br/>{employee.firstName}!</h1><p>{employee.designation} · {employee.department}</p></div>
+        </section>}
+        {tab==='home'&&<div className="squad-metrics print:hidden">{[{label:'Payslips',n:myPayslips.length,id:'payslips'},{label:'Pending claims',n:myReimbursements.filter(r=>r.status==='Pending').length,id:'reimbursements'},{label:'Open requests',n:myRequests.filter(r=>r.status==='Pending').length,id:'requests'}].map(x=><button key={x.id} onClick={()=>goTab(x.id as PortalTab)}><b>{x.n}</b><span>{x.label}</span></button>)}</div>}
+        {(['home','directory','connect','feed','life','notifications'] as string[]).includes(tab)?<SquadExperience tab={tab as ExperienceTab} id={employeeId} state={squad} select={goTab} contact={contact} setContact={setContact}/>:<div className="squad-page-title print:hidden"><h2>{tabs.find(x=>x.id===tab)?.label}</h2></div>}
+        <SquadNav tab={tab} select={goTab} extra={tabs}/>
+        <SquadPopups data={squad.data} id={employeeId}/>
         {/* TAB 1: Profile */}
         {tab === 'profile' && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

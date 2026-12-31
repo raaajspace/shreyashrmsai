@@ -1,3 +1,5 @@
+import type {MediaStore} from './squadMedia.ts';
+import {installSquadEmployee,revokeSquadPush} from './squadApp.ts';
 import express,{type Express,type Request,type Response} from 'express';
 import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
 import type {EmployeeAccounts,EmployeeAccount} from './employeeAccounts.ts';
@@ -33,7 +35,7 @@ export function employeeView(data:Data,emp:Data){
  const entities=arr(data.entities).filter(e=>e.name===emp.entity).map(e=>pick(e,['id','name','legalName','logoDataUrl','address']));
  return {employee,entities,employeeRequests:arr(data.employeeRequests).filter(r=>r.employeeId===emp.id).map(ownRecord),reimbursements:arr(data.reimbursements).filter(r=>r.employeeId===emp.id).map(ownRecord)};
 }
-export function installEmployeePortal(app:Express,production:boolean,store:Store,accounts:EmployeeAccounts|null){
+export function installEmployeePortal(app:Express,production:boolean,store:Store,accounts:EmployeeAccounts|null,squadStore:Store=null,workspace="shreyas-main",squadMedia:MediaStore=null){
  let origin='';
  try{const u=new URL(process.env.APP_URL||'');if(!u.username&&!u.password&&(u.protocol==='https:'||!production&&u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))origin=u.origin;}catch{}
  const cookie=production?'__Host-shreyas_employee_session':'shreyas_employee_dev';
@@ -53,7 +55,7 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
    if(!a?.enabled||a.revision!==s.account.revision||sessions.get(k)!==s){sessions.delete(k);return null;}
    const row=await store?.read(),data=(row?.snapshot.data||{}) as Data,e=active(data,a.employeeId);
    if(!row||!e||!usable(a,e)){sessions.delete(k);return null;}
-   return {a,row,data,e};
+   return {a,row,data,e,sessionKey:k,expires:s.expires};
  };
  const attempts=new Map<string,{count:number;until:number}>();
  let busy=false,global={count:0,until:0};
@@ -62,6 +64,7 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
    if(!['GET','HEAD'].includes(req.method)&&!allowed(req)){fail(res,403,'Invalid request origin.');return;}
    next();
  });
+ installSquadEmployee(app,squadStore,workspace,authenticate,squadMedia);
  app.post('/api/employee/login',express.json({limit:'8kb'}),async(req,res)=>{
    const u=typeof req.body?.username==='string'?req.body.username.trim().toLowerCase():'',p=req.body?.password;
    const now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);
@@ -82,7 +85,7 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
      const t=token();sessions.set(key(t),{account:a,expires:now+TTL});res.cookie(cookie,t,{...opts,maxAge:TTL});res.json({session:identity(a,e)});
    }catch{fail(res,503,'Employee sign-in unavailable.');}finally{busy=false;}
  });
- app.post('/api/employee/logout',(req,res)=>{sessions.delete(sessionKey(req));res.clearCookie(cookie,opts);res.json({ok:true});});
+ app.post('/api/employee/logout',async(req,res)=>{const k=sessionKey(req);sessions.delete(k);try{await revokeSquadPush(squadStore,workspace,k);}catch{}res.clearCookie(cookie,opts);res.json({ok:true});});
  app.get('/api/employee/session',async(req,res)=>{try{const s=await authenticate(req);if(!s){fail(res,401,'Sign in to the employee portal.');return;}res.json({session:identity(s.a,s.e)});}catch{fail(res,503,'Employee session unavailable.');}});
  app.get('/api/employee/workspace',async(req,res)=>{try{const s=await authenticate(req);if(!s){fail(res,401,'Sign in to the employee portal.');return;}res.json({...employeeView(s.data,s.e),updatedAt:s.row.updatedAt});}catch{fail(res,503,'Employee workspace unavailable.');}});
  app.post('/api/employee/workspace',express.json({limit:'15mb'}),async(req,res)=>{

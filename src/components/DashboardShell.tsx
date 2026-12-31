@@ -1,3 +1,4 @@
+import {AppManagement} from './AppManagement';
 import {canManageEmployeePortal} from '../utils/rolePermissions';
 import {isPfEnabled} from '../utils/payrollDivision';
 import { applyAdvanceRecovery, rollbackAdvanceRecovery, recordManualRecovery } from '../utils/advanceRecovery';
@@ -610,6 +611,7 @@ export function DashboardShell({
         if (hasPermission(permissions, 'mediaManager.view')) {
           set.add('media-manager');
         }
+        if (hasPermission(permissions, 'app.manage')) set.add('app-management');
         if (hasPermission(permissions, 'contacts.manage')) {
           set.add('contacts');
         }
@@ -3462,6 +3464,8 @@ export function DashboardShell({
                       }}
                     />
                   </motion.div>
+                ) : activeViewId === 'app-management' ? (
+                  <AppManagement/>
                 ) : activeViewId === 'contacts' ? (
                   <motion.div
                     key="view-contacts"

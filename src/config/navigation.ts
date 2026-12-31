@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  BookUser,
+  BookUser, Smartphone,
   CalendarHeart,
   ClipboardCheck,
   FileText,
@@ -192,6 +192,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Inbox,
     description: 'Approve employee bank detail updates, leave applications, and HR/Accounts/Admin requests.',
   },
+  { id: 'app-management', label: 'App Management', icon: Smartphone, description: 'Manage employee app content, notifications and releases.' },
   {
     id: 'contacts',
     label: 'Contacts',

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion, useAnimationControls } from 'framer-motion';
 import { ArrowRight, Eye, EyeOff } from 'lucide-react';
+import squadCheer from '../assets/images/hola_squad_cheer_1798536298786.jpg';
+import squadCreators from '../assets/images/hola_squad_creators_1798536298042.jpg';
+import './squad.css';
 import squadPhoto from '../assets/images/hola_squad_collab_1798536298696.jpg';
 import { BrandMark } from './BrandMark';
 import { OutlinedField } from './OutlinedField';
@@ -95,7 +98,7 @@ export function LoginScreen({ onSuccess, employeeMode = false }: LoginScreenProp
   const hasContent = username.length > 0 || passcode.length > 0 || usernameError || passcodeError;
 
   if (employeeMode) return (
-    <main className="min-h-screen bg-[#f4f4f4] px-4 py-5 sm:p-8 text-black">
+    <main className="squad-login min-h-screen px-4 py-5 sm:p-8 text-white">
       <div className="mx-auto max-w-6xl">
         <header className="mb-5 flex items-center justify-between px-2 sm:px-4">
           <BrandMark variant="squad" size={48}/>
@@ -104,7 +107,7 @@ export function LoginScreen({ onSuccess, employeeMode = false }: LoginScreenProp
         <div className="grid overflow-hidden rounded-[32px] bg-[#050505] p-3 sm:p-5 md:grid-cols-2 gap-4">
           <div className="relative flex min-h-[220px] flex-col justify-between overflow-hidden rounded-[24px] px-6 py-8 sm:p-9 md:min-h-[510px]">
             <div aria-hidden="true" className="absolute inset-0 bg-black">
-              <img src={squadPhoto} alt="" className="h-full w-full object-cover opacity-60"/>
+              <div className="squad-login-collage"><img src={squadPhoto} alt=""/><img src={squadCheer} alt=""/><img src={squadCreators} alt=""/></div>
               <div className="absolute inset-0 bg-gradient-to-t from-black via-black/80 to-black/20"/>
             </div>
             <div className="relative z-10">
@@ -113,25 +116,25 @@ export function LoginScreen({ onSuccess, employeeMode = false }: LoginScreenProp
             </div>
             <p className="relative z-10 mt-6 font-hand text-2xl font-bold text-[#FFD21F]">#ShreyasSquad</p>
           </div>
-          <motion.form noValidate onSubmit={handleSubmit} animate={shakeControls} className="flex min-w-0 flex-col justify-center rounded-[24px] bg-white px-6 py-9 sm:p-10 lg:p-12">
+          <motion.form noValidate onSubmit={handleSubmit} animate={shakeControls} className="flex min-w-0 flex-col justify-center rounded-[24px] bg-[#171717] px-6 py-9 sm:p-10 lg:p-12">
             <h2 className="font-display text-3xl font-extrabold tracking-[-0.04em] sm:text-4xl">Welcome back.</h2>
-            <p className="mt-3 text-sm leading-relaxed text-neutral-600">Sign in with the username and password provided by HR.</p>
+            <p className="mt-3 text-sm leading-relaxed text-neutral-400">Sign in with the username and password provided by HR.</p>
             <label className="mt-8 block text-sm font-semibold" htmlFor="employee-username">Username</label>
-            <input id="employee-username" name="username" ref={usernameInputRef} autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={e=>{setUsername(e.target.value);setUsernameError('');}} disabled={submitting} aria-invalid={!!usernameError} aria-describedby={usernameError?'employee-username-error':undefined} className="mt-2 h-13 w-full rounded-xl border border-black/20 bg-[#fafafa] px-4 outline-none focus:border-[#D6155F] focus:ring-2 focus:ring-[#D6155F]/20"/>
+            <input id="employee-username" name="username" ref={usernameInputRef} autoComplete="username" autoCapitalize="none" spellCheck={false} value={username} onChange={e=>{setUsername(e.target.value);setUsernameError('');}} disabled={submitting} aria-invalid={!!usernameError} aria-describedby={usernameError?'employee-username-error':undefined} className="mt-2 h-13 w-full rounded-xl border border-black/20 bg-[#292929] text-white px-4 outline-none focus:border-[#FFD21F] focus:ring-2 focus:ring-[#FFD21F]/20"/>
             {usernameError&&<p id="employee-username-error" role="alert" className="mt-1 text-sm text-red-700">{usernameError}</p>}
             <label className="mt-5 block text-sm font-semibold" htmlFor="employee-password">Password</label>
             <div className="relative mt-2">
-              <input id="employee-password" name="password" ref={passcodeInputRef} type={showPasscode?'text':'password'} autoComplete="current-password" maxLength={128} value={passcode} onChange={e=>{setPasscode(e.target.value);setPasscodeError('');}} disabled={submitting} aria-invalid={!!passcodeError} aria-describedby={passcodeError?'employee-password-error':undefined} className="h-13 w-full rounded-xl border border-black/20 bg-[#fafafa] px-4 pr-13 outline-none focus:border-[#D6155F] focus:ring-2 focus:ring-[#D6155F]/20"/>
+              <input id="employee-password" name="password" ref={passcodeInputRef} type={showPasscode?'text':'password'} autoComplete="current-password" maxLength={128} value={passcode} onChange={e=>{setPasscode(e.target.value);setPasscodeError('');}} disabled={submitting} aria-invalid={!!passcodeError} aria-describedby={passcodeError?'employee-password-error':undefined} className="h-13 w-full rounded-xl border border-black/20 bg-[#292929] text-white px-4 pr-13 outline-none focus:border-[#FFD21F] focus:ring-2 focus:ring-[#FFD21F]/20"/>
               <button type="button" aria-label={showPasscode?'Hide password':'Show password'} disabled={submitting} onClick={()=>setShowPasscode(v=>!v)} className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl hover:bg-neutral-100">{showPasscode?<EyeOff size={18}/>:<Eye size={18}/>}</button>
             </div>
             {passcodeError&&<p id="employee-password-error" role="alert" className="mt-1 text-sm text-red-700">{passcodeError}</p>}
-            <button type="submit" disabled={submitting} className="mt-7 flex min-h-13 items-center justify-between gap-3 rounded-[15px] bg-black px-4 py-3 font-bold text-white transition hover:bg-neutral-800 disabled:opacity-60">
+            <button type="submit" disabled={submitting} className="mt-7 flex min-h-13 items-center justify-between gap-3 rounded-[15px] bg-[#FFD21F] px-4 py-3 font-bold text-black transition hover:bg-yellow-300 disabled:opacity-60">
               <span>{submitting?'Signing in…':'Sign in'}</span><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#FFD21F] text-black"><ArrowRight size={19}/></span>
             </button>
-            <p className="mt-5 text-sm text-neutral-600">Need access or forgot your password? Contact HR.</p>
+            <p className="mt-5 text-sm text-neutral-400">Need access or forgot your password? Contact HR.</p>
           </motion.form>
         </div>
-        <footer className="px-2 py-5 text-center text-xs text-neutral-600">© {new Date().getFullYear()} Shreyas Squad</footer>
+        <footer className="px-2 py-5 text-center text-xs text-neutral-400">© {new Date().getFullYear()} Shreyas Squad</footer>
       </div>
     </main>
   );
