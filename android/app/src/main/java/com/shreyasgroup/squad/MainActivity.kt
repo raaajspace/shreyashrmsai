@@ -127,7 +127,7 @@ class MainActivity : ComponentActivity(){
                 when(tab){
                     "Home"->ComposeHome(employee, squad, destination, {choosePhoto()}, {go(it)}, {raw,media->loadComposeImage(raw,media)}, {external(it)})
                     "Notifications"->ComposeNotifications(if(squad.has("notifications"))squad.items("notifications")else squad.items("announcements"), settings, {openNotice(it)}, {n->squadAction(json("action" to "notification-read","id" to n.s("id")))}, {raw,media->loadComposeImage(raw,media)}, {external(it)})
-                    "Feed"->ComposeFeed(squad,employeeId,destination,{story->createPost(story)},{id->person(id)},{raw,media->loadComposeImage(raw,media)},{squadAction(it)},{a->postActions(a)},{m->openVideo(m)})
+                    "Feed"->ComposeFeed(squad,employeeId,destination,{story->createPost(story)},{id->person(id)},{raw,media->loadComposeImage(raw,media)},{squadAction(it)},{a->postActions(a)},{m->openVideo(m)},{u->editSocialProfile(u)},{to->go("Connect");contact=to;render()})
                     else-> key(revision,tab) { AndroidView(factory={ctx->
                         val scroll=ScrollView(ctx).apply{isFillViewport=true;isVerticalScrollBarEnabled=false;overScrollMode=View.OVER_SCROLL_NEVER}
                         val page=col(16);scroll.addView(page,ViewGroup.LayoutParams(-1,-2))
@@ -146,6 +146,11 @@ class MainActivity : ComponentActivity(){
         return runCatching{if(media.isNotBlank())decode(api.media(media),900)else bitmap(raw,900)}.getOrNull()?.also{bitmaps.put(key,it)}
     }
     private fun openVideo(m:JSONObject){runTask("Loading video…",{val file=java.io.File.createTempFile("native-video-",".tmp",cacheDir);try{file.writeBytes(api.media(m.s("id")));file}catch(e:Exception){file.delete();throw e}},{file->playVideo(file,m.s("mime"))})}
+    private fun editSocialProfile(u:JSONObject){val social=u.obj("social");showChoices("Social profile",arrayOf("Edit bio","Choose cover","Remove cover")){choice->when(choice){
+        "Edit bio"->form("Your bio",listOf("Bio" to field("Bio",social.s("bio")))){v->squadAction(json("action" to "social-profile","bio" to v[0]))}
+        "Remove cover"->squadAction(json("action" to "social-profile","cover" to ""))
+        else->pickFile("image/*"){uri->runTask("Updating cover…",{val mime=contentResolver.getType(uri)?:"";require(mime in listOf("image/jpeg","image/png","image/webp")){"Use JPG, PNG or WebP."};val bytes=contentResolver.openInputStream(uri)!!.use{it.bounded(1_000_000)};api.squadAction(json("action" to "social-profile","cover" to "data:$mime;base64,"+Base64.encodeToString(bytes,Base64.NO_WRAP)))},{squad=it;render()})}
+    }}}
     private fun postActions(a:JSONObject){val opts=if(a.s("authorId")==employeeId)arrayOf("Comment","Edit","Delete","Report","Share internally","Repost")else arrayOf("Comment","Report","Share internally","Repost");showChoices("Post",opts){when(it){
         "Comment"->form("Comment",listOf("Message" to field("Write a comment"))){v->squadAction(json("action" to "comment","id" to a.s("id"),"text" to v[0]))}
         "Repost"->squadAction(json("action" to "repost","id" to a.s("id"),"text" to ""))
