@@ -1,3 +1,4 @@
+import {requestSignal} from './requestTimeout';
 import { API_HEADERS, readApiJson } from './authApi';
 import type {Employee,EntityRecord,EmployeeRequestRecord,ReimbursementRecord} from '../types/employee';
 import {blankEmployee} from './roleScope';
@@ -5,7 +6,7 @@ export type EmployeeSession={kind:'employee';username:string;displayName:string;
 export type PortalData={employee:Employee;entities:EntityRecord[];employeeRequests:EmployeeRequestRecord[];reimbursements:ReimbursementRecord[];updatedAt:string};
 export type Account={username:string;enabled:boolean};
 async function api<T>(path:string,method='GET',body?:unknown,signal?:AbortSignal):Promise<T>{
- const res=await fetch(path,{method,credentials:'same-origin',cache:'no-store',headers:API_HEADERS,signal,...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const res=await fetch(path,{method,credentials:'same-origin',cache:'no-store',headers:API_HEADERS,signal:requestSignal(signal,30000),...(body===undefined?{}:{body:JSON.stringify(body)})});
  const data=await readApiJson<T & {error?:string}>(res);
  if(!res.ok)throw Object.assign(new Error(data.error||'Employee portal request failed.'),{status:res.status});
  return data;

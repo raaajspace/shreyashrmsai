@@ -1,3 +1,4 @@
+import {portalLink,readPortalLink,type LinkedTab} from '../utils/squadLinks';
 import {SquadNav,SquadExperience,SquadPopups,useSquad,type ExperienceTab} from './SquadExperience';
 import './squad.css';
 import {SquadHeader,useAnnouncementBadge} from './SquadHeader';
@@ -75,32 +76,35 @@ function defaultDateTimeLocal(): string {
 export function EmployeePortal({employeeId,onSignOut}:EmployeePortalProps){
   const [data,setData]=useState<PortalData|null>(null);
   const [error,setError]=useState('');
-  const [revoked,setRevoked]=useState(false);
+  const [revoked,setRevoked]=useState(false),[attempt,setAttempt]=useState(0);
   const busy=useRef(false);
-  const apply=(value:PortalData)=>setData(old=>!old||value.updatedAt>=old.updatedAt?value:old);
+  const apply=(value:PortalData)=>setData(old=>!old||value.updatedAt>old.updatedAt?value:old);
   useEffect(()=>{
     const c=new AbortController();
-    let refreshing=false;const refresh=async()=>{if(busy.current||refreshing||document.hidden)return;refreshing=true;try{const v=await getEmployeeWorkspace(c.signal);if(!c.signal.aborted){apply(v);setError('');}}catch(e){if(!c.signal.aborted){setError((e as Error).message);if((e as any).status===401){setRevoked(true);setData(null);}}}finally{refreshing=false;}};
-    void refresh();const timer=window.setInterval(refresh,10000);window.addEventListener('focus',refresh);
-    return()=>{c.abort();clearInterval(timer);window.removeEventListener('focus',refresh);};
-  },[employeeId]);
+    let refreshing=false;const refresh=async()=>{if(busy.current||refreshing||document.hidden)return;refreshing=true;try{const v=await getEmployeeWorkspace(c.signal);if(!c.signal.aborted&&!busy.current){apply(v);setError('');}}catch(e){if(!c.signal.aborted){setError((e as Error).message);if((e as any).status===401){setRevoked(true);setData(null);}}}finally{refreshing=false;}};
+    void refresh();const timer=window.setInterval(refresh,10000);document.addEventListener('visibilitychange',refresh);window.addEventListener('focus',refresh);window.addEventListener('online',refresh);
+    return()=>{c.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);};
+  },[employeeId,attempt]);
   const mutate=async(body:unknown)=>{
     if(busy.current)throw Error('Another request is saving. Please wait.');
-    busy.current=true;try{apply(await mutateEmployeeWorkspace(body));setError('');}catch(e){if((e as any).status===401){setRevoked(true);setData(null);}throw e;}finally{busy.current=false;}
+    busy.current=true;try{setData(await mutateEmployeeWorkspace(body));setError('');}catch(e){if((e as any).status===401){setRevoked(true);setData(null);}throw e;}finally{busy.current=false;}
   };
-  if(!data||revoked)return <main className="flex min-h-screen flex-col items-center justify-center gap-5 bg-[#f4f4f4] p-6"><BrandMark variant="squad" size={68}/><p role="status">{error||'Loading your employee records…'}</p><button onClick={onSignOut} className="rounded-full border px-5 py-2">Back to sign in</button></main>;
+  if(!data||revoked)return <main className="flex min-h-screen flex-col items-center justify-center gap-5 bg-[#f4f4f4] p-6"><BrandMark variant="squad" size={68}/><p role="status">{error||'Loading your employee records…'}</p>{error&&!revoked&&<button onClick={()=>{setError('');setAttempt(v=>v+1)}} className="rounded-full bg-[#ffd21f] px-5 py-2 text-black">Retry</button>}<button onClick={onSignOut} className="rounded-full border px-5 py-2">Back to sign in</button></main>;
   return <>{error&&<p role="alert" className="bg-[#fff4e5] p-3 text-center text-sm">{error} — showing last confirmed data.</p>}<EmployeePortalBody employeeId={employeeId} data={data} mutate={mutate} onSignOut={onSignOut}/></>;
 }
 function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalProps&{data:PortalData;mutate:(body:unknown)=>Promise<void>}) {
   const employees=[data.employee],entities=data.entities,reimbursements=data.reimbursements,requests=data.employeeRequests;
-  const [tab, setTab] = useState<PortalTab>('home');
+  const [tab, setTab] = useState<PortalTab>(()=>readPortalLink(location.search).tab);
   const squad=useSquad(employeeId);
   const unread=(squad.data?.notifications||squad.data?.announcements||[]).filter(n=>!n.read).length;
-  const [destination,setDestination]=useState('');
-  const [contact,setContact]=useState('');
-  const goTab=(value:PortalTab)=>{setDestination('');if(value!==tab){history.pushState({squadTab:value},'',location.pathname);setTab(value);window.scrollTo({top:0,behavior:'instant'});}};
-  useEffect(()=>{const pop=(e:PopStateEvent)=>{setTab(e.state?.squadTab||'home');window.scrollTo(0,0)};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[]);
-  useEffect(()=>{if(!destination)return;const t=setTimeout(()=>{const node=document.getElementById('squad-target-'+destination);node?.scrollIntoView({block:'center',behavior:'smooth'});node?.focus({preventScroll:true});},100);return()=>clearTimeout(t)},[destination,tab]);
+  const [destination,setDestination]=useState(()=>readPortalLink(location.search).target);
+  const [contact,setContact]=useState(()=>readPortalLink(location.search).tab==='connect'?readPortalLink(location.search).target:'');
+  const goTab=(value:PortalTab,target='')=>{
+    setDestination(target);if(value==='connect'&&target)setContact(target);
+    if(value!==tab||target!==destination){history.pushState(null,'',portalLink(value as LinkedTab,target));setTab(value);window.scrollTo({top:0,behavior:'instant'});}
+  };
+  useEffect(()=>{const pop=()=>{const link=readPortalLink(location.search);setTab(link.tab);setDestination(link.target);if(link.tab==='connect')setContact(link.target);window.scrollTo(0,0)};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[]);
+  useEffect(()=>{if(!destination)return;let frame=0,observer:MutationObserver|undefined;const reveal=()=>{const node=document.getElementById('squad-target-'+destination);if(!node)return false;observer?.disconnect();frame=requestAnimationFrame(()=>{node.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});node.focus({preventScroll:true});});return true;};if(!reveal()){observer=new MutationObserver(reveal);observer.observe(document.querySelector('.squad-main')||document.body,{childList:true,subtree:true});}const timeout=setTimeout(()=>observer?.disconnect(),5000);return()=>{clearTimeout(timeout);cancelAnimationFrame(frame);observer?.disconnect()};},[destination,tab,Boolean(squad.data)]);
   const [toast, setToast] = useState('');
   const [previewPayslip, setPreviewPayslip] = useState<PayslipRecord | null>(null);
 
@@ -422,10 +426,10 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
           <div className="squad-hero-copy"><h1>Hola, {employee.firstName}!</h1><p>{[employee.designation,employee.department].filter(Boolean).join(' · ')}</p></div>
         </section>}
         {(['home','directory','connect','feed','life','notifications'] as string[]).includes(tab)?<SquadExperience tab={tab as ExperienceTab} id={employeeId} state={squad} select={goTab} contact={contact} setContact={setContact} destination={destination} openNotification={async n=>{
-          if(!n.read&&squad.data?.notifications&&!await squad.act({action:'notification-read',id:n.id}))return;
-          if(n.route==='announcement'||!n.route){if(n.link)window.open(n.link,'_blank','noopener,noreferrer');else{goTab('home');setDestination(n.targetId||n.id);}return;}
-          const allowed=['home','directory','connect','feed','life','profile','documents','payslips','insurance','bank','reimbursements','leave','requests'];
-          if(allowed.includes(n.route)){goTab(n.route as PortalTab);setDestination(n.targetId||'');if(n.route==='connect')setContact(n.targetId);}
+          // Navigate immediately; a slow or failed read receipt must not block access.
+          if(n.route==='announcement'||!n.route){if(n.link)window.open(n.link,'_blank','noopener,noreferrer');else goTab('home',n.targetId||n.id);}
+          else {const allowed=['home','directory','connect','feed','life','profile','documents','payslips','insurance','bank','reimbursements','leave','requests'];if(allowed.includes(n.route))goTab(n.route as PortalTab,n.targetId||'');}
+          if(!n.read&&squad.data?.notifications)await squad.act({action:'notification-read',id:n.id});
         }}/>:<div className="squad-page-title print:hidden"><h2>{tabs.find(x=>x.id===tab)?.label}</h2></div>}
         <SquadNav tab={tab} select={goTab}/>
         <SquadPopups data={squad.data} id={employeeId}/>

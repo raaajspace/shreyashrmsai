@@ -5,7 +5,7 @@ const compress=promisify(gzip);
 import type { Express } from 'express';
 import { randomBytes } from 'node:crypto';
 import { applyScopedPatch, projectWorkspace, ScopeViolation } from '../src/utils/roleScope.ts';
-import { parsePermissions } from '../src/utils/rolePermissions.ts';
+import { parsePermissions,canManageEmployeePortal } from '../src/utils/rolePermissions.ts';
 import { applyOwnerPatch, stripLegacyCredentials, type WorkspaceData } from '../src/utils/workspaceMerge.ts';
 import { resolveDepartments, validateDepartmentUpdate, isAssignableDepartment } from '../src/utils/departments.ts';
 import type { createMysqlStore } from './mysqlStore.ts';
@@ -18,6 +18,9 @@ export function installScopedWorkspace(app: Express, mysqlStore: ReturnType<type
     const permissions = parsePermissions(identity.permissions);
     if (!permissions) { res.status(403).json({error:'Invalid role permissions.'}); return; }
     if (req.path === '/scoped/workspace' && ['GET','PUT'].includes(req.method)) return next();
+    // The downstream handlers enforce each individual mutation permission.
+    if(req.path==='/squad-admin'&&['GET','POST'].includes(req.method)&&permissions.includes('app.manage'))return next();
+    if(canManageEmployeePortal(permissions)&&((req.path==='/employee-accounts'&&req.method==='GET')||(/^\/employee-accounts\/[^/]+$/.test(req.path)&&['GET','PUT'].includes(req.method))))return next();
     if(req.path==='/hola/invites'&&req.method==='GET'&&permissions.some(k=>k==='squad.invite'||k==='squad.publishDrafts'))return next();
     if(['/hola/invites','/hola/cancel'].includes(req.path)&&req.method==='POST'&&permissions.includes('squad.invite'))return next();
     const ai: Record<string, string[]> = {
