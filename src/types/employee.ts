@@ -397,6 +397,7 @@ export type PermissionKey =
   | 'insurances.manage'
   | 'assets.manage'
   | 'mediaManager.view'
+  | 'app.manage'
   | 'contacts.manage'
   | 'reimbursements.manage'
   | 'requests.manage'

@@ -1,3 +1,5 @@
+import {createSquadMedia,MEDIA_TABLE} from './server/squadMedia.ts';
+import {installSquadAdmin,startSquadPushWorker} from './server/squadApp.ts';
 import { createEmployeeAccounts, EMPLOYEE_TABLE } from './server/employeeAccounts.ts';
 import { installEmployeePortal, installEmployeeProvisioning } from './server/employeePortal.ts';
 import express from 'express';
@@ -239,7 +241,7 @@ async function startServer() {
   const validTable = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(tableRaw);
   const knownProvider = ['mysql', 'hostinger-mysql', 'supabase', 'custom_rest', 'custom-rest', 'local', 'local-server', 'browser-only', 'none'].includes(configuredProviderRaw);
   const scopeError = !validWorkspace || !validTable || !knownProvider ||
-    (['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) && [ADMIN_TABLE, EMPLOYEE_TABLE].includes(tableRaw.toLowerCase()));
+    (['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) && [ADMIN_TABLE, EMPLOYEE_TABLE, 'hrms_squad_app_state_v2', MEDIA_TABLE].includes(tableRaw.toLowerCase()));
   // Invalid deployment settings disable all server-side storage operations,
   // rather than crashing the app or silently writing into a fallback database.
   const configuredWorkspace = validWorkspace ? workspaceRaw : 'shreyas-main';
@@ -253,12 +255,16 @@ async function startServer() {
     ? createMysqlStore(process.env.DATABASE_URL, configuredTable, configuredWorkspace) : null;
   const adminStore = configuredProvider === 'mysql' ? createMysqlAdminStore(process.env.DATABASE_URL, configuredWorkspace) : null;
   const employeeAccounts = mysqlStore ? createEmployeeAccounts(process.env.DATABASE_URL, configuredWorkspace) : null;
+  const squadStore = mysqlStore ? createMysqlStore(process.env.DATABASE_URL, "hrms_squad_app_state_v2", configuredWorkspace) : null;
+  const squadMedia=mysqlStore?createSquadMedia(process.env.DATABASE_URL,configuredWorkspace):null;
   const auth = installAdminAuth(app, isProduction, adminStore, Boolean(employeeAccounts));
-  installEmployeePortal(app,isProduction,mysqlStore,employeeAccounts);
+  installEmployeePortal(app,isProduction,mysqlStore,employeeAccounts,squadStore,configuredWorkspace,squadMedia);
   installPublicHola(app,mysqlStore);
   app.use('/api', auth.requireAdmin, auth.checkMutation, express.json({ limit: '15mb' }));
   installScopedWorkspace(app, mysqlStore, configuredWorkspace, employeeAccounts);
   installEmployeeProvisioning(app,mysqlStore,employeeAccounts);
+  installSquadAdmin(app,squadStore,configuredWorkspace,mysqlStore);
+  startSquadPushWorker(squadStore,configuredWorkspace,mysqlStore,employeeAccounts);
   installAdminHola(app,mysqlStore);
 
   app.post('/api/scan-resume', async (req, res) => {
