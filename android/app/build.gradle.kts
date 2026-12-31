@@ -6,8 +6,8 @@ android {
         applicationId = "com.shreyasgroup.squad"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.2-test"
+        versionCode = 5
+        versionName = "3.0-native-test"
     }
     flavorDimensions += "push"
     productFlavors {

@@ -10,26 +10,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.webkit.WebView
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import org.json.JSONObject
 
 object FirebasePush {
-    private fun allowed(web: WebView): Boolean {
-        val uri = android.net.Uri.parse(web.url ?: "")
-        return uri.scheme == "https" && uri.host == "hrms.shreyasops.com" && (uri.port == -1 || uri.port == 443)
-    }
     fun channel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel("squad_updates","Squad updates",NotificationManager.IMPORTANCE_DEFAULT).apply {
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         })
     }
-    @JvmStatic fun initialize(activity: Activity, web: WebView) {
-        if (!allowed(web)) return
+    @JvmStatic fun initialize(activity: MainActivity) {
         if (FirebaseApp.getApps(activity).isEmpty() && FirebaseApp.initializeApp(activity) == null) return
         channel(activity)
         val prefs=activity.getSharedPreferences("squad_push",Context.MODE_PRIVATE)
@@ -42,9 +35,7 @@ object FirebasePush {
         }
         FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
             activity.runOnUiThread {
-                if (!activity.isFinishing && allowed(web)) {
-                    web.evaluateJavascript("window.__squadPushToken="+JSONObject.quote(token)+";window.dispatchEvent(new Event('squad-push-token'));",null)
-                }
+                if (!activity.isFinishing) activity.registerPushToken(token)
             }
         }
     }
