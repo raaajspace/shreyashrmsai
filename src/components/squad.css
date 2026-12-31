@@ -49,3 +49,56 @@
 @media(prefers-reduced-motion:reduce){.squad-shell *{transition-duration:.01ms!important;animation-duration:.01ms!important}}
 @media print{.squad-dock,.squad-popup-bg{display:none!important}.squad-shell{background:white;color:black}.squad-main{padding-bottom:0!important}}
 .squad-media-carousel>img,.squad-media-carousel>video{flex:0 0 100%;max-width:100%;scroll-snap-align:start;max-height:60vh;object-fit:contain}.squad-attachment{flex:0 0 120px;display:grid;gap:6px}.squad-attachment img,.squad-attachment video{width:120px;height:100px;object-fit:cover;border-radius:12px}.squad-story .squad-media-carousel{max-width:100%}
+
+/* 2.2 — native-feeling surfaces. Static gradients + compositor-only transitions. */
+.squad-shell{overflow-x:clip;overscroll-behavior-y:contain}
+.squad-header{background:#101010;border-bottom:1px solid #252525;backdrop-filter:none}
+.squad-header-inner{display:flex;align-items:center;justify-content:space-between;min-height:66px;padding:8px 20px}
+.squad-brand-button{display:grid;place-items:center;min-height:44px;min-width:58px}
+.squad-header-actions{display:flex;gap:10px;align-items:center}
+.squad-icon-button{position:relative;display:grid;place-items:center;width:46px;height:46px;flex-shrink:0;border-radius:50%;background:#252525;color:#f8f8f8;transition:transform .16s ease,background .16s ease;touch-action:manipulation}
+.squad-icon-button:active{transform:scale(.92)}.squad-icon-button[aria-current]{color:#ffd21f}
+.squad-unread-badge{position:absolute;top:0;right:-2px;min-width:19px;height:19px;border-radius:20px;background:#ffd21f;color:#181818;padding:0 4px;font-size:10px;font-weight:800;display:grid;place-items:center;outline:2px solid #101010}
+.squad-header-menu{position:fixed;inset:0 0 0 auto;margin:0;max-width:min(90vw,390px);width:100%;max-height:100dvh;height:100dvh;border:0;background:#191919;color:white;padding:0;box-shadow:-12px 0 44px #0006}
+.squad-header-menu[open]{animation:squad-slide-in .23s cubic-bezier(.2,.8,.2,1)}
+.squad-header-menu::backdrop{background:#0009}
+.squad-header-menu-content{padding:24px 20px;display:flex;flex-direction:column;gap:20px;height:100%;overflow:auto}
+.squad-header-menu-top{display:flex;align-items:center;justify-content:space-between}.squad-header-menu-top h2{font-size:36px;font-weight:800;letter-spacing:-.05em}
+.squad-header-menu nav{display:grid;gap:5px}.squad-header-menu nav button,.squad-signout{display:flex;align-items:center;gap:15px;padding:13px 14px;min-height:51px;text-align:left;border-radius:16px}
+.squad-header-menu nav button[aria-current]{background:#303027;color:#ffd21f}.squad-signout{border-top:1px solid #383838;color:#ffb4b4;margin-top:auto}
+.squad-hero{position:relative;isolation:isolate;border-radius:0;min-height:clamp(420px,63dvh,570px);margin:-24px -16px 0;overflow:hidden;background:radial-gradient(ellipse at 78% 8%,#8b4d71 0%,transparent 48%),linear-gradient(140deg,#58422b,#3c273b 45%,#141317 80%,#101010 100%);animation:squad-rise .32s ease-out}
+.squad-hero-halo{position:absolute;top:7%;left:50%;transform:translateX(-50%);width:min(74%,430px);aspect-ratio:1;border-radius:50%;background:linear-gradient(145deg,#d5c6ae,#8d6d75);opacity:.68}
+.squad-hero-image{inset:7% 5% 0;max-width:590px;margin:auto;overflow:hidden;mask-image:linear-gradient(#000 0%,#000 72%,transparent 100%);border-radius:48% 48% 14% 14% / 38% 38% 10% 10%}
+.squad-hero-image img{object-fit:cover;object-position:center 30%}.squad-hero-initials{background:transparent;font-size:clamp(82px,22vw,150px);color:#f9e6c6;min-height:65%}
+.squad-hero-fade{background:linear-gradient(0deg,#101010 1%,#101010e8 13%,#10101080 32%,transparent 62%);pointer-events:none}
+.squad-hero-copy{left:24px;right:24px;bottom:18px;text-align:center}.squad-hero-copy h1{font-size:clamp(42px,11vw,76px);line-height:.97;margin:0 0 12px;overflow-wrap:anywhere;text-wrap:balance;text-shadow:0 2px 18px #0007}
+.squad-hero-copy p{font-size:14px;line-height:1.4;color:#ddd}.squad-camera{top:18px;right:20px;z-index:2;border-radius:50%;background:#171717b8}
+.squad-dock{width:min(94vw,530px)}.squad-pill{background:#222;border-color:#3a3a3a;backdrop-filter:none;box-shadow:0 6px 22px #0005}.squad-pill button{touch-action:manipulation;transition:transform .15s ease}.squad-pill button:active{transform:scale(.94)}
+.squad-connect{animation:squad-rise .25s ease-out;display:grid;gap:16px;min-width:0}
+.squad-connect-hero{background:linear-gradient(155deg,#668e8c 0%,#77778f 45%,#a298b0 100%);border-radius:28px;padding:22px 18px 20px;color:#fff;overflow:hidden}
+.squad-connect-search{display:flex;align-items:center;gap:9px;padding:11px 14px;border-radius:26px;background:#233c4447;max-width:360px;color:white}
+.squad-connect-search input{background:transparent;color:white;outline:none;min-width:0;width:100%;font-size:16px}.squad-connect-search input::placeholder{color:#fff}
+.squad-connect-hero h2{font-size:clamp(37px,10vw,64px);line-height:.99;font-weight:800;letter-spacing:-.052em;margin:28px 0 20px}
+.squad-connect-people{display:flex;gap:13px;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity;overscroll-behavior-x:contain;padding:3px 2px 4px}.squad-connect-people::-webkit-scrollbar{display:none}
+.squad-quick-person{display:flex;flex:0 0 68px;align-items:center;flex-direction:column;gap:6px;scroll-snap-align:start;min-width:0;touch-action:manipulation}
+.squad-connect-avatar{width:52px;height:52px;border-radius:50%;overflow:hidden;display:grid;place-items:center;flex-shrink:0;background:#414346;color:#fce3a0;font-size:18px;font-weight:750}.squad-connect-avatar img{width:100%;height:100%;object-fit:cover}
+.squad-quick-person .squad-connect-avatar{width:64px;height:64px;border:2px solid #ffffffaa}.squad-add-person{background:#ffffff20;border:2px dashed #ffffff9c!important;color:white}
+.squad-quick-person small{font-size:11px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:white}
+.squad-secure-link{display:flex;justify-content:space-between;align-items:center;background:#262b27;color:#e5f2d8;border-radius:16px;padding:14px 16px;font-weight:650}
+.squad-connect-list-title{display:flex;align-items:center;justify-content:space-between;padding:2px 0}.squad-connect-list-title h3{font-size:22px}
+.squad-chat-list{display:grid;gap:2px}.squad-chat-row-wrap{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 36px;align-items:center;border-bottom:1px solid #252525}
+.squad-chat-row{display:flex;align-items:center;gap:12px;min-width:0;padding:12px 0;text-align:left;width:100%;touch-action:manipulation}
+.squad-chat-row-copy{min-width:0;flex:1;display:grid;gap:5px}.squad-chat-row-copy strong{display:flex;align-items:center;gap:4px;font-weight:650;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.squad-chat-row-copy p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#aaa;font-size:13px}
+.squad-chat-row-meta{display:grid;gap:6px;justify-items:end;align-self:start;padding-top:4px;flex-shrink:0}.squad-chat-row-meta time{font-size:10px;color:#aaa}.squad-chat-row-meta span{background:#ffd21f;color:#111;border-radius:16px;font-size:10px;padding:2px 6px;font-weight:700}
+.squad-chat-more{width:36px;height:44px;display:grid;place-items:center;color:#aaa}.squad-chat-actions{grid-column:1/-1;display:flex;gap:10px;padding:0 0 10px 64px}.squad-chat-actions button{display:flex;align-items:center;gap:6px;padding:9px 12px;background:#292929;border-radius:12px;font-size:13px}
+.squad-chat-notice{display:flex;align-items:center;gap:8px;color:#b9b9b9;font-size:12px;line-height:1.45;background:#242424;border-radius:13px;padding:11px}.squad-chat-notice svg{flex-shrink:0}.squad-chat-notice a{color:#ffd21f;text-decoration:underline}
+.squad-chat-empty,.squad-empty-chat{padding:24px 12px;color:#9d9d9d;text-align:center;font-size:14px}
+.squad-conversation{display:grid;gap:12px;animation:squad-rise .22s ease-out}.squad-conversation-top{display:flex;gap:10px;align-items:center}.squad-conversation-top>div{flex:1;min-width:0}.squad-conversation-top h2{font-size:20px;font-weight:800;overflow-wrap:anywhere}.squad-conversation-top small{color:#aaa}.squad-conversation-top .squad-connect-avatar{width:44px;height:44px}
+.squad-conversation .squad-messages{min-height:32dvh;max-height:55dvh;overscroll-behavior:contain;padding:6px 0;scrollbar-width:thin}.squad-composer{padding:6px 0}.squad-composer .squad-primary{height:48px;width:48px;flex-shrink:0;border-radius:50%}
+.squad-card,.squad-person-card,.squad-shortcuts button{content-visibility:auto;contain-intrinsic-size:auto 150px}
+@keyframes squad-rise{from{opacity:.6;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes squad-slide-in{from{transform:translateX(100%)}to{transform:translateX(0)}}
+@media(min-width:640px){.squad-hero{margin:-24px -24px 0;border-radius:0 0 28px 28px}}
+@media(prefers-reduced-motion:reduce){.squad-shell *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media print{.squad-header-menu{display:none!important}}
+.squad-chat-row-wrap{touch-action:pan-y}

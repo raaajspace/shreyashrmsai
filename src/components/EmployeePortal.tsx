@@ -1,5 +1,6 @@
 import {SquadNav,SquadExperience,SquadPopups,useSquad,type ExperienceTab} from './SquadExperience';
 import './squad.css';
+import {SquadHeader,useAnnouncementBadge} from './SquadHeader';
 import {NumberInput} from './NumberInput';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -11,7 +12,6 @@ import {
   Eye,
   FileText,
   Landmark,
-  LogOut,
   MessageSquareText,
   Plus,
   Printer,
@@ -80,8 +80,8 @@ export function EmployeePortal({employeeId,onSignOut}:EmployeePortalProps){
   const apply=(value:PortalData)=>setData(old=>!old||value.updatedAt>=old.updatedAt?value:old);
   useEffect(()=>{
     const c=new AbortController();
-    const refresh=async()=>{if(busy.current)return;try{const v=await getEmployeeWorkspace(c.signal);if(!c.signal.aborted){apply(v);setError('');}}catch(e){if(!c.signal.aborted){setError((e as Error).message);if((e as any).status===401){setRevoked(true);setData(null);}}}};
-    void refresh();const timer=window.setInterval(refresh,5000);window.addEventListener('focus',refresh);
+    let refreshing=false;const refresh=async()=>{if(busy.current||refreshing||document.hidden)return;refreshing=true;try{const v=await getEmployeeWorkspace(c.signal);if(!c.signal.aborted){apply(v);setError('');}}catch(e){if(!c.signal.aborted){setError((e as Error).message);if((e as any).status===401){setRevoked(true);setData(null);}}}finally{refreshing=false;}};
+    void refresh();const timer=window.setInterval(refresh,10000);window.addEventListener('focus',refresh);
     return()=>{c.abort();clearInterval(timer);window.removeEventListener('focus',refresh);};
   },[employeeId]);
   const mutate=async(body:unknown)=>{
@@ -95,6 +95,7 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
   const employees=[data.employee],entities=data.entities,reimbursements=data.reimbursements,requests=data.employeeRequests;
   const [tab, setTab] = useState<PortalTab>('home');
   const squad=useSquad(employeeId);
+  const unread=useAnnouncementBadge(employeeId,squad.data?.announcements,tab==='notifications');
   const [contact,setContact]=useState('');
   const goTab=(value:PortalTab)=>{if(value!==tab){history.pushState({squadTab:value},'',location.pathname);setTab(value);window.scrollTo({top:0,behavior:'instant'});}};
   useEffect(()=>{const pop=(e:PopStateEvent)=>{setTab(e.state?.squadTab||'home');window.scrollTo(0,0)};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[]);
@@ -409,45 +410,19 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
 
   return (
     <div className="squad-shell min-h-screen">
-      {/* Header */}
-      <header className="squad-header sticky top-0 z-30 print:hidden">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3 min-w-0">
-            <BrandMark variant="squad" size={48} />
-            <div className="min-w-0">
-              <p className="truncate font-display text-[16px] font-semibold text-white">
-                Shreyas Squad
-              </p>
-              <p className="truncate text-[12px] text-neutral-400">
-                {employee.entity} · {employee.squadId}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-black/15 bg-white px-3.5 text-[13px] font-medium text-neutral-700 hover:bg-[#f4f4f4]"
-            >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sign Out</span>
-            </button>
-          </div>
-        </div>
-      </header>
+      <SquadHeader tab={tab} select={goTab} links={tabs} onSignOut={onSignOut} unread={unread}/>
 
       <main className="squad-main mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-6">
-        {tab==='home'&&<section className="squad-hero relative overflow-hidden print:hidden">
-          <div className="squad-hero-image">{isSafeImageOrDocUrl(employee.dpDataUrl)?<img src={employee.dpDataUrl} alt={getFullName(employee)} className="h-full w-full object-cover"/>:<div className="squad-hero-initials">{initials}</div>}</div>
-          <div className="squad-hero-fade"/>
-          <label title="Update Profile Photo" className="squad-camera"><Camera size={20}/><input type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoUpload} className="sr-only"/></label>
-          <div className="squad-hero-copy"><small>{employee.entity} · {employee.squadId}</small><h1>Hola,<br/>{employee.firstName}!</h1><p>{employee.designation} · {employee.department}</p></div>
+        {tab==='home'&&<section className="squad-hero print:hidden" aria-label="Your profile">
+          <div className="squad-hero-halo" aria-hidden="true"/>
+          <div className="squad-hero-image">{isSafeImageOrDocUrl(employee.dpDataUrl)?<img src={employee.dpDataUrl} alt={getFullName(employee)} fetchPriority="high" decoding="async" className="h-full w-full object-cover"/>:<div className="squad-hero-initials">{initials}</div>}</div>
+          <div className="squad-hero-fade" aria-hidden="true"/>
+          <label title="Update Profile Photo" className="squad-camera"><Camera size={20}/><input aria-label="Update profile photo" type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoUpload} className="sr-only"/></label>
+          <div className="squad-hero-copy"><h1>Hola, {employee.firstName}!</h1><p>{[employee.designation,employee.department].filter(Boolean).join(' · ')}</p></div>
         </section>}
         {tab==='home'&&<div className="squad-metrics print:hidden">{[{label:'Payslips',n:myPayslips.length,id:'payslips'},{label:'Pending claims',n:myReimbursements.filter(r=>r.status==='Pending').length,id:'reimbursements'},{label:'Open requests',n:myRequests.filter(r=>r.status==='Pending').length,id:'requests'}].map(x=><button key={x.id} onClick={()=>goTab(x.id as PortalTab)}><b>{x.n}</b><span>{x.label}</span></button>)}</div>}
         {(['home','directory','connect','feed','life','notifications'] as string[]).includes(tab)?<SquadExperience tab={tab as ExperienceTab} id={employeeId} state={squad} select={goTab} contact={contact} setContact={setContact}/>:<div className="squad-page-title print:hidden"><h2>{tabs.find(x=>x.id===tab)?.label}</h2></div>}
-        <SquadNav tab={tab} select={goTab} extra={tabs}/>
+        <SquadNav tab={tab} select={goTab}/>
         <SquadPopups data={squad.data} id={employeeId}/>
         {/* TAB 1: Profile */}
         {tab === 'profile' && (
