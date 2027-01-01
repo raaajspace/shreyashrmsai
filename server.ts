@@ -1,3 +1,5 @@
+import {createEngagementStore,ENGAGEMENT_TABLES} from './server/engagementStore.ts';
+import {installPublicJobs,installAdminEngagement,startEngagementWorker} from './server/engagement.ts';
 import {createSquadMedia,MEDIA_TABLE} from './server/squadMedia.ts';
 import {installSquadAdmin,startSquadPushWorker} from './server/squadApp.ts';
 import { createEmployeeAccounts, EMPLOYEE_TABLE } from './server/employeeAccounts.ts';
@@ -241,7 +243,7 @@ async function startServer() {
   const validTable = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(tableRaw);
   const knownProvider = ['mysql', 'hostinger-mysql', 'supabase', 'custom_rest', 'custom-rest', 'local', 'local-server', 'browser-only', 'none'].includes(configuredProviderRaw);
   const scopeError = !validWorkspace || !validTable || !knownProvider ||
-    (['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) && [ADMIN_TABLE, EMPLOYEE_TABLE, 'hrms_squad_app_state_v2', MEDIA_TABLE].includes(tableRaw.toLowerCase()));
+    (['mysql', 'hostinger-mysql'].includes(configuredProviderRaw) && [ADMIN_TABLE, EMPLOYEE_TABLE, 'hrms_squad_app_state_v2', MEDIA_TABLE,...ENGAGEMENT_TABLES].includes(tableRaw.toLowerCase()));
   // Invalid deployment settings disable all server-side storage operations,
   // rather than crashing the app or silently writing into a fallback database.
   const configuredWorkspace = validWorkspace ? workspaceRaw : 'shreyas-main';
@@ -256,14 +258,18 @@ async function startServer() {
   const adminStore = configuredProvider === 'mysql' ? createMysqlAdminStore(process.env.DATABASE_URL, configuredWorkspace) : null;
   const employeeAccounts = mysqlStore ? createEmployeeAccounts(process.env.DATABASE_URL, configuredWorkspace) : null;
   const squadStore = mysqlStore ? createMysqlStore(process.env.DATABASE_URL, "hrms_squad_app_state_v2", configuredWorkspace) : null;
+  const engagementStore=mysqlStore?createEngagementStore(process.env.DATABASE_URL,configuredWorkspace):null;
   const squadMedia=mysqlStore?createSquadMedia(process.env.DATABASE_URL,configuredWorkspace):null;
   const auth = installAdminAuth(app, isProduction, adminStore, Boolean(employeeAccounts));
-  installEmployeePortal(app,isProduction,mysqlStore,employeeAccounts,squadStore,configuredWorkspace,squadMedia);
+  installEmployeePortal(app,isProduction,mysqlStore,employeeAccounts,squadStore,configuredWorkspace,squadMedia,engagementStore);
   installPublicHola(app,mysqlStore);
+  installPublicJobs(app,engagementStore,mysqlStore);
   app.use('/api', auth.requireAdmin, auth.checkMutation, express.json({ limit: '15mb' }));
   installScopedWorkspace(app, mysqlStore, configuredWorkspace, employeeAccounts);
   installEmployeeProvisioning(app,mysqlStore,employeeAccounts);
   installSquadAdmin(app,squadStore,configuredWorkspace,mysqlStore);
+  installAdminEngagement(app,engagementStore,mysqlStore);
+  startEngagementWorker(engagementStore,mysqlStore,squadStore);
   startSquadPushWorker(squadStore,configuredWorkspace,mysqlStore,employeeAccounts);
   installAdminHola(app,mysqlStore);
 

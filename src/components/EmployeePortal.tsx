@@ -1,3 +1,5 @@
+import {EmployeeEngagement,EngagementShortcuts,engagementLinks,useEmployeeEngagement,ENGAGEMENT_TABS} from './EmployeeEngagement';
+import {NotificationDeck} from './NotificationDeck';
 import {portalLink,readPortalLink,type LinkedTab} from '../utils/squadLinks';
 import {SquadNav,SquadExperience,SquadPopups,useSquad,type ExperienceTab} from './SquadExperience';
 import './squad.css';
@@ -65,7 +67,8 @@ type PortalTab = ExperienceTab
   | 'bank'
   | 'reimbursements'
   | 'leave'
-  | 'requests';
+  | 'requests'
+  | 'rewards' | 'speak-up' | 'dna' | 'careers';
 
 function defaultDateTimeLocal(): string {
   const now = new Date();
@@ -96,7 +99,9 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
   const employees=[data.employee],entities=data.entities,reimbursements=data.reimbursements,requests=data.employeeRequests;
   const [tab, setTab] = useState<PortalTab>(()=>readPortalLink(location.search).tab);
   const squad=useSquad(employeeId);
-  const unread=(squad.data?.notifications||squad.data?.announcements||[]).filter(n=>!n.read).length;
+  const engagement=useEmployeeEngagement(employeeId);
+  const notifications=[...(squad.data?.notifications||squad.data?.announcements||[]),...(engagement.data?.notifications||[]).map((n:any)=>({...n,engagement:true}))].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+  const unread=notifications.filter(n=>!n.read).length;
   const [destination,setDestination]=useState(()=>readPortalLink(location.search).target);
   const goTab=(value:PortalTab,target='')=>{
     setDestination(target);
@@ -409,6 +414,7 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
     { id: 'reimbursements', label: 'Reimbursements', icon: ReceiptIndianRupee },
     { id: 'leave', label: 'Leave', icon: CalendarDays },
     { id: 'requests', label: 'Team Requests', icon: MessageSquareText },
+    ...engagementLinks.map(l=>({...l,id:l.id as PortalTab})),
   ];
 
   const initials = `${employee.firstName[0] || ''}${employee.lastName[0] || ''}`.toUpperCase() || 'SM';
@@ -424,12 +430,16 @@ function EmployeePortalBody({employeeId,onSignOut,data,mutate}:EmployeePortalPro
           <label title="Update Profile Photo" className="squad-camera"><Camera size={20}/><input aria-label="Update profile photo" type="file" accept="image/png,image/jpeg,image/webp" onChange={handlePhotoUpload} className="sr-only"/></label>
           <div className="squad-hero-copy"><h1>Hola, {employee.firstName}!</h1><p>{[employee.designation,employee.department].filter(Boolean).join(' · ')}</p></div>
         </section>}
-        {(['home','directory','feed','notifications'] as string[]).includes(tab)?<SquadExperience tab={tab as ExperienceTab} id={employeeId} state={squad} select={goTab} destination={destination} openNotification={async n=>{
+        {tab==='home'&&<EngagementShortcuts state={engagement} select={goTab}/>}
+        {(ENGAGEMENT_TABS as readonly string[]).includes(tab)&&<EmployeeEngagement tab={tab} state={engagement} target={destination}/>}
+        {tab==='notifications'&&<NotificationDeck notifications={notifications} busy={squad.busy||engagement.busy} mark={async n=>{try{if(n.engagement){await engagement.act({action:'notification-read',id:n.id});return true}return await squad.act({action:'notification-read',id:n.id})}catch{return false}}} open={async n=>{if(n.engagement){goTab(n.route as PortalTab,n.targetId||'');if(!n.read)await engagement.act({action:'notification-read',id:n.id}).catch(()=>{});}else{if(n.route==='announcement'||!n.route){if(n.link)window.open(n.link,'_blank','noopener,noreferrer');else goTab('home',n.targetId||n.id);}else if(['home','directory','feed','profile','documents','payslips','insurance','bank','reimbursements','leave','requests','rewards','speak-up','dna','careers'].includes(n.route))goTab(n.route as PortalTab,n.targetId||'');if(!n.read)await squad.act({action:'notification-read',id:n.id});}}}/>}
+        {(['home','directory','feed'] as string[]).includes(tab)?<SquadExperience tab={tab as ExperienceTab} id={employeeId} state={squad} select={goTab} destination={destination} openNotification={async n=>{
           // Navigate immediately; a slow or failed read receipt must not block access.
           if(n.route==='announcement'||!n.route){if(n.link)window.open(n.link,'_blank','noopener,noreferrer');else goTab('home',n.targetId||n.id);}
           else {const allowed=['home','directory','feed','profile','documents','payslips','insurance','bank','reimbursements','leave','requests'];if(allowed.includes(n.route))goTab(n.route as PortalTab,n.targetId||'');}
           if(!n.read&&squad.data?.notifications)await squad.act({action:'notification-read',id:n.id});
-        }}/>:<div className="squad-page-title print:hidden"><h2>{tabs.find(x=>x.id===tab)?.label}</h2></div>}
+        }}/>:tab==='notifications'||(ENGAGEMENT_TABS as readonly string[]).includes(tab)?null:<div className="squad-page-title print:hidden"><h2>{tabs.find(x=>x.id===tab)?.label}</h2></div>}
+        {tab==='notifications'&&squad.data?.settings?.version&&<div className="squad-card"><h3>Latest app release · {squad.data.settings.version}</h3><p>{squad.data.settings.notes}</p>{squad.data.settings.url&&<a className="squad-primary" href={squad.data.settings.url} target="_blank" rel="noreferrer">Download update</a>}</div>}
         <SquadNav tab={tab} select={goTab}/>
         <SquadPopups data={squad.data} id={employeeId}/>
         {/* TAB 1: Profile */}

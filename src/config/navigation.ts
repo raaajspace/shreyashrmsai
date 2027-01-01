@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  BookUser, Smartphone,
+  BookUser, Smartphone, Trophy, BriefcaseBusiness,
   CalendarHeart,
   ClipboardCheck,
   FileText,
@@ -192,6 +192,8 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Inbox,
     description: 'Approve employee bank detail updates, leave applications, and HR/Accounts/Admin requests.',
   },
+  { id: 'engagement', label: 'Squad Engagement', icon: Trophy, description: 'Events, ideas, rewards, Speak Up and Shreyas DNA.' },
+  { id: 'jobs', label: 'Jobs & Referrals', icon: BriefcaseBusiness, description: 'Vacancies, application forms and referrals.' },
   { id: 'app-management', label: 'App Management', icon: Smartphone, description: 'Manage employee app content, notifications and releases.' },
   {
     id: 'contacts',

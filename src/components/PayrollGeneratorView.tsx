@@ -324,6 +324,7 @@ export function PayrollGeneratorView({
             selected: fresh.ineligible ? false : cur.selected,
             totalDaysInMonth: days,
             paidDays: fresh.paidDays,
+            attendanceDays: undefined,
             lopDays: fresh.lopDays,
             isMidMonthJoiner: fresh.isMidMonthJoiner,
             isMidMonthReliever: fresh.isMidMonthReliever,
@@ -589,6 +590,7 @@ export function PayrollGeneratorView({
       totalDaysInMonth: row.totalDaysInMonth,
       workingDays: row.totalDaysInMonth,
       paidDays: row.paidDays,
+      ...(Number.isInteger(row.attendanceDays)&&row.attendanceDays!>=0&&row.attendanceDays!<=row.paidDays?{attendanceDays:row.attendanceDays}:{}),
       lopDays: row.lopDays,
       grossSalary: calc.grossSalary,
       basicSalary: row.basicSalary,
@@ -1629,6 +1631,12 @@ export function PayrollGeneratorView({
                                 className="h-8 w-12 rounded-lg border border-[#dce2ea] px-1.5 text-center text-[12.5px] font-medium text-[#b3261e] tabular-nums outline-none focus:border-[#0b57d0]"
                               />
                             </div>
+                            <label className="mt-2 block text-[11px] text-[#5f6368]">Actual attendance (rewards only)
+                              <input type="number" step="1" min="0" max={row.paidDays} value={row.attendanceDays??''}
+                                aria-label={`Verified attendance days for ${getFullName(emp)}`}
+                                placeholder="Not verified" className="mt-1 block w-28 rounded border border-[#dce2ea] px-2 py-1"
+                                onChange={e=>updateRow(emp,{attendanceDays:e.target.value===''?undefined:Math.max(0,Math.min(row.paidDays,Math.floor(Number(e.target.value))))})}/>
+                            </label>
                           </td>
 
                           <td className="px-3 py-3.5 text-right align-middle tabular-nums">

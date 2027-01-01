@@ -1,4 +1,4 @@
-export const PORTAL_TABS=['home','directory','feed','notifications','profile','documents','payslips','insurance','bank','reimbursements','leave','requests'] as const;
+export const PORTAL_TABS=['home','directory','feed','notifications','profile','documents','payslips','insurance','bank','reimbursements','leave','requests','rewards','speak-up','dna','careers'] as const;
 export type LinkedTab=typeof PORTAL_TABS[number];
 export function portalLink(tab:LinkedTab,target=''){
  const params=new URLSearchParams({tab});if(target)params.set('target',target);

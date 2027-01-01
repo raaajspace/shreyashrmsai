@@ -185,6 +185,7 @@ export function hasActivePayslipForMonth(
 }
 
 export interface PayrollDraftRow {
+  attendanceDays?: number;
   employeeId: string;
   selected: boolean;
   totalDaysInMonth: number;
