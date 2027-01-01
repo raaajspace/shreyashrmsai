@@ -196,7 +196,7 @@ export function employeeAction(s:Records,d:R,e:R,b:R){
   if(balance(s,e.id)<item.points)throw Error('Insufficient points.');
   item.stock--;set(s,'redemptions',rid,{id:rid,employeeId:e.id,name:name(e),squadId:e.squadId,itemId:item.id,title:item.title,points:item.points,status:'Pending',createdAt});
   credit(s,e.id,'redemption',rid,-item.points,'Reward redemption');
- }else if(action==='notification-read'){const r=get(s,'notifications',id);if(!r||!(r.employeeId===e.id||!!key()&&r.owner===ownerKey(e.id)))throw Error('Record unavailable.');r.read=true;}
+ }else if(['notification-read','notification-archive','notification-restore','notification-hide-history'].includes(action)){const r=get(s,'notifications',id);if(!r||!(r.employeeId===e.id||!!key()&&r.owner===ownerKey(e.id)))throw Error('Record unavailable.');if(action==='notification-archive'){r.read=true;r.archivedAt=now();r.historyHidden=false;}else if(action==='notification-restore'){r.archivedAt=null;r.historyHidden=false;}else if(action==='notification-hide-history'){if(r.archivedAt)r.historyHidden=true;}else r.read=true;}
  else throw Error('Invalid action.');
 }
 export function adminEngagementView(s:Records,d:R,res:Response){
