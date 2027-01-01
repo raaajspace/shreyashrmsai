@@ -270,7 +270,7 @@ Illustrative visible post:
  "comments":[{"id":"COMMENT-DEMO","authorId":"EMP-DEMO-01","text":"Great!",
  "createdAt":"2027-01-01T06:45:00.000Z"}]
 }
-Fields may be absent depending on type and older records. likes is a NUMBER (not array of users), liked and saved booleans, reactions is map emoji->count, myReaction/myVote optional strings. options array strings; poll counts; raw votes/reports are not exposed. comments may have optional replyTo comment ID. media array of {id,mime}; legacy image can be data URI. tags are employee IDs. Official posts use authorId="official", official=true, may have pinned, start, expires. Reposts may have repostOf and repost={id,authorId,text,image,media}, or null if original is no longer visible. Server excludes hidden, expired, future and ineligible posts. Pinned first, then most recent. Stories have story=true, expiry 24h; legacy non-official expiring posts can be treated as stories. Do not treat expiring official announcements as stories. No server feature for viewer counts or read receipts of stories. Videos/reels are existing video attachments, not a distinct upload API.
+Fields may be absent depending on type and older records. likes is a NUMBER (not array of users), liked and saved booleans, reactions is map emoji->count, myReaction/myVote optional strings. options array strings; poll counts; raw votes/reports are not exposed. comments may have optional replyTo comment ID. media array of {id,mime}; legacy image can be data URI. tags are employee IDs. Official posts use authorId="official", official=true, may have pinned, start, expires. Reposts may have repostOf and repost={id,authorId,text,image,media}, or null if original is no longer visible. Server excludes hidden, expired, future and ineligible posts. Pinned first, then most recent. Stories have story=true, expiry 12h; legacy non-official expiring posts can be treated as stories. Do not treat expiring official announcements as stories. No server feature for viewer counts or read receipts of stories. Videos/reels are existing video attachments, not a distinct upload API.
 
 Local UI tabs Feed/all, following, saved, videos; local search and profile author filter. Join authorId against people by id; display official as Shreyas Squad, fallback gracefully on missing person. Post share links: https://hrms.shreyasops.com/employee?tab=feed&target=<postId> (same portal authentication required; no publicly exposed post content). For native app links register verified Android App Links only if the domain association is later configured; otherwise handle website links internally when launched from app, without claiming OS verification.
 
@@ -329,7 +329,7 @@ bio max 300 chars, optional; cover optional image data URI JPG/PNG/WebP max 1,40
  "options":["Option A","Option B"],
  "story":false
 }
-Only include media IDs from successful raw uploads by this user. image legacy inline photo or empty. Text max 3000 chars; at least one of text, inline image, attachment or poll. Up to six media IDs, deduplicated, max 20 active tags; options distinct nonempty strings each <=80 chars, max six, at least two if poll. Send no options or [] if not a poll. story=true makes 24-hour story. No custom author/id/date/expiry; server generates. Only when settings.posting true. Up to 2 MB JSON; don't embed raw video/base64 media in this JSON. If action fails after upload, preserve local draft and media IDs for manual retry; no media deletion endpoint.
+Only include media IDs from successful raw uploads by this user. image legacy inline photo or empty. Text max 3000 chars; at least one of text, inline image, attachment or poll. Up to six media IDs, deduplicated, max 20 active tags; options distinct nonempty strings each <=80 chars, max six, at least two if poll. Send no options or [] if not a poll. story=true makes 12-hour story. No custom author/id/date/expiry; server generates. Only when settings.posting true. Up to 2 MB JSON; don't embed raw video/base64 media in this JSON. If action fails after upload, preserve local draft and media IDs for manual retry; no media deletion endpoint.
 Text-only example: {"action":"post","text":"Example update"}
 Poll example: {"action":"post","text":"Team preference?","options":["A","B"]}
 Story example: {"action":"post","media":["<uploaded UUID>"],"story":true}
@@ -841,3 +841,29 @@ All new UI states read actual engagement response; handle feature unavailable
 until merged and deployed. Current splash/login branding may continue using
 existing approved repository assets; use actual company media from the
 careers site only when supplied/verified. Never generate fake employee photos.
+
+21. NATIVE APP SYNC UPDATE — 12-HOUR STORIES AND INBOX
+===================================================
+Native source: android-ai-studio/ (uploaded AI Studio project; original android/ retained).
+New stories created via POST /api/employee/squad action post with story=true
+expire server-side after 12 hours. Existing stories retain stored expiry. Server
+keeps records; expiry hides content and unauthorized media reads, not physical
+deletion. Client-only stories from older app builds are NOT uploaded automatically.
+Stories are visible across authorized web/native accounts, support media, likes,
+saving, reporting and owner hide; reward reconciliation uses the server post ID.
+settings.posting controls employee story/social publishing. New
+settings.employeeFeedPosting defaults false: official Feed creation remains in
+permissioned dashboard; employee posts/reposts require explicit admin opt-in.
+Existing employee posts remain visible (not removed). Admin settings action accepts
+employeeFeedPosting boolean; admin GET returns active stories for moderation.
+Media upload response is {id,mime}, not a nested media object.
+Notifications in both squad and engagement projections now expose archivedAt
+(ISO string or null) and historyHidden (boolean; may be absent on older records).
+POST to the owning source with {action,id}: notification-archive (mark read and
+archive), notification-restore (return to inbox, remain read),
+notification-hide-history (hide from archive only, retain data).
+Only current employee may modify authorized visible notifications. No hard deletion.
+Merged unread count excludes archived; bulk read/clear uses explicit per-ID calls.
+Current history shows only notifications still in the authorized server projection;
+expired sources do not remain viewable in history. No new background push enabled.
+Native app calls employee engagement endpoints only, never administrator routes.

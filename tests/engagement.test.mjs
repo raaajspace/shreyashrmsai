@@ -95,3 +95,17 @@ test('employee and public route authorization, admin permissions; no real DB',as
  assert.equal((await fetch(base+'/api/employee/engagement',{headers:{'test-employee':emp.id}})).status,200);
  }finally{listener.close();await once(listener,'close')}
 });
+
+test('engagement notification archive, hide history and restore are scoped and non-destructive',()=>{
+ const d=fixture(),s={},id=randomUUID();
+ employeeAction(s,d,emp,{action:'event-submit',id,eventName:'Test event',eventDate:'2025-01-01',role:'Production',description:'Work',evidence:[image]});
+ const notice=employeeEngagementView(s,poc).notifications[0];
+ assert.throws(()=>employeeAction(s,d,emp,{action:'notification-archive',id:notice.id}));
+ employeeAction(s,d,poc,{action:'notification-archive',id:notice.id});
+ assert.ok(employeeEngagementView(s,poc).notifications[0].archivedAt);
+ employeeAction(s,d,poc,{action:'notification-hide-history',id:notice.id});
+ assert.equal(employeeEngagementView(s,poc).notifications[0].historyHidden,true);
+ employeeAction(s,d,poc,{action:'notification-restore',id:notice.id});
+ assert.equal(employeeEngagementView(s,poc).notifications[0].archivedAt,null);
+ assert.equal(employeeEngagementView(s,poc).notifications[0].read,true);
+});

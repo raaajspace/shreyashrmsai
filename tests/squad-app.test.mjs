@@ -6,13 +6,13 @@ import {verifyMedia} from '../server/squadMedia.ts';
 import {pushCredentials} from '../server/squadIntegrations.ts';
 import {directory,installSquadEmployee,installSquadAdmin} from '../server/squadApp.ts';
 
-const fixture={employees:[{id:'a',status:'Active',firstName:'Alpha',entity:'A',department:'Production',companyEmail:'a@example.test',whatsapp:'919999999999',email:'private@example.test',accountNumber:'secret',dob:'1990-12-31'},{id:'b',status:'Active',firstName:'Beta',entity:'B',department:'Creative'},{id:'c',status:'Active',firstName:'Gamma',entity:'B'},{id:'x',status:'Resigned',firstName:'Former'}]};
+const fixture={employees:[{id:'a',status:'Active',firstName:'Alpha',entity:'A',department:'Production',companyEmail:'',whatsapp:'',email:'PRIVATE_TEST_MARKER',accountNumber:'NOT_A_BANK_NUMBER',dob:'2000-12-31'},{id:'b',status:'Active',firstName:'Beta',entity:'B',department:'Creative'},{id:'c',status:'Active',firstName:'Gamma',entity:'B'},{id:'x',status:'Resigned',firstName:'Former'}]};
 test('employee directory is a safe, active-only projection',()=>{
  const people=directory(fixture,new Date('2026-12-31T07:00:00Z'));
  assert.deepEqual(people.map(p=>p.id),['a','b','c']);
- assert.equal(people[0].birthday,true);assert.equal(people[0].email,'a@example.test');
+ assert.equal(people[0].birthday,true);assert.equal(people[0].email,'');
  for(const key of ['dob','accountNumber','salaryConfig','phone','password'])assert.ok(!(key in people[0]));
- assert.ok(!JSON.stringify(people).includes('private@example.test'));
+ assert.ok(!JSON.stringify(people).includes('PRIVATE_TEST_MARKER'));
 });
 test('separate app store enforces employee identity, admin permission, targeting and retired feature privacy',async()=>{
  const original=structuredClone(fixture);
@@ -45,6 +45,22 @@ test('separate app store enforces employee identity, admin permission, targeting
   assert.equal(profiles.find(p=>p.id==='a').social.bio,'Alpha bio');assert.equal(profiles.find(p=>p.id==='b').social.bio,'');
 
 
+  // New policy defaults to official-only Feed; all employees can share stories.
+  assert.equal((await req(emp,{action:'post',text:'Hello'},'a')).status,400);
+  const storyResponse=await(await req(emp,{action:'post',text:'Today',story:true},'a')).json();
+  const story=storyResponse.posts.find(p=>p.story);
+  assert.equal(Date.parse(story.expires)-Date.parse(story.createdAt),43200000);
+  assert.ok((await(await req(emp,undefined,'b')).json()).posts.some(p=>p.id===story.id));
+  assert.equal((await req(emp,{action:'delete',id:story.id},'b')).status,400);
+  assert.equal((await req(emp,{action:'notification-archive',id:notice.id},'a')).status,400);
+  assert.equal((await req(emp,{action:'notification-archive',id:notice.id},'b')).status,200);
+  assert.ok((await(await req(emp,undefined,'b')).json()).notifications[0].archivedAt);
+  assert.equal((await(await req(emp,undefined,'c')).json()).notifications[0].archivedAt,null);
+  assert.equal((await req(emp,{action:'notification-hide-history',id:notice.id},'b')).status,200);
+  assert.equal((await(await req(emp,undefined,'b')).json()).notifications[0].historyHidden,true);
+  assert.equal((await req(emp,{action:'notification-restore',id:notice.id},'b')).status,200);
+  assert.equal((await(await req(emp,undefined,'b')).json()).notifications[0].archivedAt,null);
+  assert.equal((await req(adm,{action:'settings',posting:true,employeeFeedPosting:true},null,true)).status,200);
   assert.equal((await req(emp,{action:'post',text:'Hello',authorId:'b'},'a')).status,200);
   const feed=await (await req(emp,undefined,'b')).json(),post=feed.posts[0];assert.equal(post.authorId,'a');
   assert.equal((await req(emp,{action:'delete',id:post.id},'b')).status,400);
