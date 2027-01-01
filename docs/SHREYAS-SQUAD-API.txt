@@ -1,0 +1,843 @@
+SHREYAS SQUAD — EXISTING HRMS API INTEGRATION GUIDE
+Native Android (Kotlin / Jetpack Compose) • Google AI Studio
+Source reference: raaajspace/shreyashrmsai, merged PR #17 + proposed engagement update (PR branch feature/squad-engagement-careers)
+Existing base commit: ad21f2810cfca94d4627aeb394ab71242b4484cb; new engagement API is part of the proposed branch, not live until merged/deployed.
+Reviewed: 1 January 2027 (India)
+Production base URL: https://hrms.shreyasops.com
+Employee web portal: https://hrms.shreyasops.com/employee
+
+PURPOSE AND SCOPE
+=================
+This is the actual employee-facing HTTP API contract derived from the server and web client source, not a proposed replacement API. It covers the entire supported employee app: login, home, directory, Feed, notifications, personal profile, bank change requests, leave, HR requests, payslips, insurance, documents/assets, reimbursements, media, app release announcements and optional Firebase push. The existing HR dashboard remains the administrator interface. Admin-only routes are outside the Android employee client's authority. No database schema, passwords, service-account keys, actual employee details or live cookies are included. All examples use fictional identifiers/placeholders. Do not send examples to production as mutations.
+
+This contract is verified against the merged source, not an authenticated production deployment. The Hostinger deployment must run this revision (or a compatible later revision), including its Node.js backend, not merely the built frontend. Confirm deployment before acceptance testing. Do not edit Hostinger configuration, migrate or delete existing MySQL records, import demo data, or install a substitute backend. No APK is included.
+
+1. ARCHITECTURE AND NETWORK CONTRACT
+===================================
+Android app  <-- HTTPS --> Existing Node.js HRMS API <---> Existing Hostinger MySQL
+Web dashboard <-- HTTPS --> Same backend and workspace
+The server is authoritative for identities, permissions, statuses, payroll calculations, announcements and shared social state. No direct SQL from Android. No separate employee database, Firebase Auth, Firestore or Gemini API dependency. Firebase Cloud Messaging (FCM) is optional solely for push. Never store or disclose database credentials in the APK.
+
+All URLs below are relative to the production base, not /employee. Use:
+  Accept: application/json
+  Content-Type: application/json (JSON requests; raw media uploads are different)
+  X-Requested-With: ShreyasHRMS
+  Cookie: automatically sent by HTTPS OkHttp CookieJar after employee login
+GET requests have no JSON body. Never add an Authorization Bearer token for employee authentication. Native requests may omit Origin and Sec-Fetch-Site. The backend requires the exact X-Requested-With value on every non-GET/HEAD employee request. If Origin is supplied, it must match the configured APP_URL origin; if Sec-Fetch-Site is supplied, only same-origin or none is accepted. Do not spoof browser headers or try to bypass origin checks. A native client should omit them. If APP_URL, employee account storage or workspace storage is unavailable, employee endpoints fail with 503.
+
+HTTPS only, no cleartext network traffic, no certificate/trust bypass. Disable redirects for API calls or ensure they are same-origin only. Do not transmit cookies, documents or PII to other hosts. Use one shared OkHttp client for API calls and authenticated image/video endpoints (including Media3 range requests). No cookie logging, password logging, sensitive HTTP-body logging, crash reporting of HR payloads, or uploading employee data to the AI provider. Disable Android backup for credentials/private cache.
+
+Responses: JSON except raw media downloads and some media/legacy failures (plain text or empty response). A non-JSON HTML success from an API URL is a deployment/configuration error, not a login success. Respect no-store responses. Set finite timeouts (web uses 30s JSON and 60s media); show retry and connection status, not infinite loaders.
+
+2. ROUTE INDEX — BASE EMPLOYEE ROUTES PLUS ENGAGEMENT
+=============================================
+Method  Path                               Auth      Operation
+POST    /api/employee/login                No        Employee sign-in
+GET     /api/employee/session              Cookie    Verify employee session
+POST    /api/employee/logout               Cookie*   Revoke session / push registration
+GET     /api/employee/workspace            Cookie    Own HR profile and records
+POST    /api/employee/workspace            Cookie    Profile / request / claim actions
+GET     /api/employee/squad                Cookie    Active directory, Feed, notifications, settings
+POST    /api/employee/squad                Cookie    Social, notification, push actions
+POST    /api/employee/squad-media          Cookie    Raw image/video file upload
+GET     /api/employee/squad-media/{id}     Cookie    Authorized binary media (range supported)
+GET     /api/employee/engagement           Cookie    Rewards, events, cases, jobs, DNA, notifications
+POST    /api/employee/engagement           Cookie    Engagement actions (section 17)
+GET     /api/employee/squad-discover       Cookie    RETIRED: 410; do not call
+*Logout clears the cookie even if the provided session is already expired.
+
+There is also GET /api/health: returns {"ok":true} with 200 or {"ok":false} with 503 based on admin authentication configuration. This is not an employee DB readiness check or proof an employee is logged in. Use session/workspace for authenticated readiness.
+
+No dedicated /api/employee/payslips, /insurance, /directory, /feed, /notifications, /profile, refresh-token endpoint, websocket or separate PDF-generation endpoint exists. Do not invent routes.
+
+3. AUTHENTICATION AND SESSION
+=============================
+POST /api/employee/login
+Body:
+{"username":"demo.employee","password":"<user-entered password>"}
+
+Username: trimmed and lowercased, 3–64 chars, pattern ^[a-z0-9][a-z0-9_.-]{2,63}$.
+Password: string of length 4–128, do not trim or force numeric-only. An employee account must be enabled and the employee must have Active status. HR configures employee login in the dashboard.
+
+200 response:
+{"session":{"kind":"employee","username":"demo.employee","employeeId":"EMP-DEMO-01","displayName":"Demo Employee"}}
+
+The server also sends Set-Cookie, production cookie name:
+__Host-shreyas_employee_session
+Attributes: Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800 (8 hours).
+The cookie value is an opaque session credential, not a JWT. Do not decode, alter, expose, or manually invent it. The server stores sessions in memory; restarts, capacity eviction, expiration, employee status changes, password/account edits or disabling access can invalidate the cookie. There is no refresh-token endpoint. Keep login across app restarts only while the actual server session is valid. Do not promise perpetual login. Use a persistent CookieJar backed by encryption with Android Keystore, preserve expiration and restrict host to hrms.shreyasops.com. Never save raw passwords or auto-resubmit them.
+
+401 {"error":"Invalid credentials."} for invalid credentials.
+429 {"error":"Too many sign-in attempts. Try again later."} server rate limits. Avoid automatic retries for login; prompt user to wait.
+503 {"error":"Employee sign-in unavailable."} or portal unavailable.
+
+GET /api/employee/session
+No body. Returns the same {"session":{...}} on 200; 401 if expired/invalid.
+At cold launch call this endpoint before revealing protected cached content. Reject wrong session kind.
+
+POST /api/employee/logout
+No body required. Response {"ok":true}; clears cookie and attempts to revoke push for the current session. On logout stop polling/player, clear local cookies, identity, drafts, popup state as appropriate, in-memory HR/social state and any private cached files. Cancel account-specific background work and notifications. If offline, clear local access immediately and do not falsely claim server revocation; server session expires on its own.
+
+4. WORKSPACE READ CONTRACT
+==========================
+GET /api/employee/workspace
+Authenticated 200 response:
+{
+  "employee": {
+    "id":"EMP-DEMO-01","squadId":"SQ-DEMO","entity":"Example Company",
+    "department":"Operations","designation":"Associate","employmentType":"Full-Time",
+    "status":"Active","firstName":"Demo","lastName":"Employee",
+    "payslips":[],"documents":[],"assets":[]
+  },
+  "entities":[{"id":"ENTITY-DEMO","name":"Example Company"}],
+  "employeeRequests":[],
+  "reimbursements":[],
+  "updatedAt":"<server revision timestamp>"
+}
+The backend returns only the logged-in employee, their matching entity records, their own requests and claims, and their own visible payslips. Do not send employeeId or a workspace key to select another user. Use session.employeeId == employee.id. All fields except key response structure can be missing, blank or legacy; tolerate unknown fields and nulls. Arrays may be absent on legacy employee objects; default safely to []. Keep strings like account number as strings, not integers. Never fabricate financial values for missing fields.
+
+employee schema (server allowlist; all field names are case-sensitive):
+  id, squadId, entity, department, designation, employmentType, status
+  dpColor, dpDataUrl, firstName, lastName, nickname
+  email, companyEmail, phone, currentAddress, emergencyContactName, emergencyPhone
+  bloodGroup, joiningDate
+  accountHolderName, accountNumber, ifscCode, bankBranch, upiId
+  documents[], assets[], payslips[], insurance (optional object)
+All listed scalar fields are strings. dpDataUrl is a data URI, usually image/png, jpeg or webp; validate and decode locally. joiningDate is normally YYYY-MM-DD. Employment type: Full-Time, Freelance, Intern. Only Active employees can authenticate. Personal email from own workspace is not the directory email. Do not assume salaryConfig, salaryAdvances, DOB, PAN, Aadhaar as top-level fields, private HR notes, all employees or full entity details are exposed. Dates may be empty or legacy; never guess.
+entities[] projection: id, name, legalName, logoDataUrl, address (strings). Only current employee's matching entity. Stamp/signature are on individual payslip snapshots, not this entity projection.
+
+4.1 Payroll / payslips (read-only)
+employee.payslips[] is the existing stored payslip object, excluding Draft and Reversed.
+Fields from source types:
+  Strings: id, month, payDate?, generatedAt, transactionId?, paymentConfirmedAt?,
+  paymentConfirmedBy?, paymentMode?, reversedAt?, reversedBy?, reversalReason?,
+  relievingDate?, correctsPayslipId?, correctionReason?, runId?, entityName?,
+  entityLegalName?, entityAddress?, entityLogoDataUrl?, entitySignatoryName?,
+  entitySignatoryDesignation?, entitySignatoryEmail?, entityStampDataUrl?,
+  entitySignatureDataUrl?
+  Numbers: totalDaysInMonth?, workingDays, paidDays?, lopDays, grossSalary,
+  basicSalary, hra, otherAllowances, employeePf, employerPf, tds, pt,
+  lopDeduction, advanceDeduction, totalDeductions, netSalary
+  Booleans: advanceSkipped?, isFinalSettlement?
+  additions? and customDeductions?: arrays of {id:string,label:string,amount:number}
+  status: Paid or Pending (Reversed and Draft filtered out)
+Payment modes: Bank Transfer (NEFT/RTGS), IMPS, UPI, Cheque, Cash.
+The ? notation means optional, not a literal JSON key. Display original stored monetary values (INR) including additional line items, statutory deductions, deductions for loss of pay / advances and net salary. Never recompute or publish salary. Use server-stored entity snapshot for official identity, stamp, signature; don't add one if missing. Render a local printable PDF from the stored payslip, including stored stamp/signature if provided. There is no server PDF URL. Use Android PrintManager/PdfDocument, Storage Access Framework and FileProvider for save/share. The web implementation's official print layout can be referenced; a locally generated PDF is a rendering of existing data, not a new approved salary slip.
+
+4.2 Insurance (read-only)
+employee.insurance may be absent.
+Strings: provider, policyNumber, memberId, planType, validFrom, validTill, tpaContact,
+insuredName?, gender?, supportEmail?, cardFileName?, cardMimeType?, cardUploadedAt?
+Numbers: sumInsured, age?
+Optional cardDataUrl: validated base64 data URI for application/pdf or image/jpeg, png, webp, gif.
+Decode locally for viewing/downloading. Use actual file name after sanitizing, verify MIME/magic bytes, keep file private until explicit save/share. If no details or card say not available; do not generate an insurance card or infer coverage.
+
+4.3 Documents (read-only)
+employee.documents[] items:
+{id, name, docNumber, category, fileName, fileType, fileDataUrl?, uploadedAt}
+Categories: Aadhar Card, PAN Card, Passport Photo, Regular Photo, Qualification Proof, Offer Letter, Resignation Letter, Termination Letter, Other.
+Web portal enables download for data:application/pdf or data:image/jpeg/png/webp base64. Match this safe allowlist for native viewing/downloads; no HTML, scripts, or arbitrary URI loading. Missing fileDataUrl means metadata only. No employee document-upload endpoint exists.
+
+4.4 Assets (read-only)
+employee.assets[] items:
+{id, assetType, assetName, serialNumber, simNumber?, mobileNumber?, carrier?, givenDate,
+ photos:[{id,name,dataUrl}], remarks, status, handoverDate?, handoverNotes?}
+status: Assigned or Returned. Asset photo data URIs should be validated. No asset mutations by employee.
+
+5. WORKSPACE MUTATIONS — POST /api/employee/workspace
+=====================================================
+Content-Type application/json. Limit 15 MB JSON body for this route.
+All successful operations return the entire workspace projection from section 4, not just the changed record. Replace current state with that response; do not merge stale local objects into the server. Server ownership, identity and status are authoritative. Each mutation writes only the permitted record or fields into the existing shared workspace using optimistic concurrency. It does not replace the complete database.
+
+5.1 Edit own contact details and avatar
+{"action":"profile","fields":{"phone":"<phone>","currentAddress":"<address>","emergencyContactName":"<name>","emergencyPhone":"<phone>"}}
+
+Optionally include expectedFields with prior values to detect edits from another session:
+{"action":"profile","fields":{"phone":"<new phone>"},"expectedFields":{"phone":"<old phone>"}}
+Only phone, currentAddress, emergencyContactName, emergencyPhone, dpDataUrl are writable. Text fields max 200 characters, currentAddress max 2000. All other profile properties are read-only for employee. Upload avatar using profile action:
+{"action":"profile","fields":{"dpDataUrl":"data:image/jpeg;base64,<encoded image>"}}
+Image must be JPG/PNG/WebP data URI, max 2,800,000 characters encoded (UI: file up to 2 MiB; compress before sending). Do not send the placeholder itself. For directory compatibility compress to <= approximately 1 MB binary and <=1,400,000 URI characters, since directory's safePhoto uses a lower limit. No separate avatar upload endpoint.
+
+5.2 Change bank details — request, not direct update
+{
+ "action":"request",
+ "record":{
+   "id":"req-bank-<UUID>",
+   "requestType":"bank-update",
+   "message":"Please update my salary account.",
+   "requestedBankDetails":{
+      "accountHolderName":"<name>","accountNumber":"<account number>",
+      "ifscCode":"<IFSC>","bankBranch":"<branch>","upiId":"<UPI>"
+   }
+ }
+}
+Each record.id: 8–120 characters, A-Z a-z 0-9 underscore or hyphen; replace <UUID> with a generated UUID, without brackets. Generate a fresh UUID per intended new submission, and reuse the same ID if getting no response and retrying that same submission. Duplicate own record ID is idempotent; another employee's ID is rejected. All requestedBankDetails strings max 200, accountNumber and ifscCode required. Only one pending bank update per employee. Server sets targetTeam Accounts, subject Bank Account Details Update Request, currentBankDetails from existing record, status Pending. Employee's actual bank details update only when dashboard approves it. Mask bank fields in normal UI; allow explicit viewing by owner.
+
+5.3 Leave application
+{
+ "action":"request",
+ "record":{
+   "id":"req-leave-<UUID>","requestType":"leave",
+   "leaveType":"Casual Leave","leaveFromDate":"2027-02-01","leaveToDate":"2027-02-02",
+   "message":"<reason>"
+ }
+}
+Valid leaveType values: Casual Leave, Sick Leave, Earned Leave, Comp-Off, Unpaid Leave, Other.
+Both dates real YYYY-MM-DD, inclusive range 1–366 days. Server computes leaveDays, subject and targetTeam HR. Approved/Rejected state comes from dashboard. No employee leave-balance, attendance, check-in, cancel or approval API.
+
+5.4 General HR request
+{
+ "action":"request",
+ "record":{
+   "id":"req-gen-<UUID>","requestType":"general","targetTeam":"HR",
+   "subject":"<subject>","message":"<message>"
+ }
+}
+targetTeam: HR, Manager, Accounts, Admin. subject required <=200 chars, message required <=5000 chars. All request variants require a string message <=5000 chars (bank/leave can use a default reason if blank).
+Server record projection shared by all three request types:
+{id,employeeId,squadId,employeeName,entity,department,requestType,targetTeam,subject,message,
+ status,createdAt,updatedAt,reviewRemarks?,reviewedAt?,
+ currentBankDetails?,requestedBankDetails?,leaveType?,leaveFromDate?,leaveToDate?,leaveDays?}
+status = Pending | Approved | Rejected. Server fills identity, dates and Pending status. reviewedBy is not in the employee projection. Request lists filter by requestType locally, never query another user.
+
+5.5 Reimbursement claim
+{
+ "action":"reimbursement",
+ "record":{
+   "id":"reimb-<UUID>",
+   "type":"Travel",
+   "amount":750,
+   "eventName":"Example event",
+   "expenseDateTime":"2027-02-01T12:30:00+05:30",
+   "approvedBy":"",
+   "description":"<expense description>",
+   "bills":[]
+ }
+}
+Types: Travel, Stay / Hotel, Logistics, Food & Per Diem, Equipment Rental, Local Conveyance, Event Expense, Other.
+amount: positive finite JSON number, <=100000000 INR; web rounds to rupees. eventName nonempty <=200, description nonempty <=5000, expenseDateTime parseable date string <=40 chars (prefer ISO with timezone, UI displays Asia/Kolkata), approvedBy optional <=200. This approvedBy field is reference text, not authorization. bills must be an array, even when empty; max 4.
+Bill item: {"fileName":"example.pdf","fileType":"application/pdf","dataUrl":"data:application/pdf;base64,<encoded bytes>"}
+File name <=200 chars, MIME <=120 chars. Accepted MIME values:
+image/jpeg, image/png, image/webp, image/gif, application/pdf, application/msword,
+application/vnd.ms-excel, application/vnd.openxmlformats-officedocument.wordprocessingml.document,
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, text/plain, text/csv.
+Exact MIME must match data URI prefix; base64 must be valid. Max 4,200,000 characters per bill URI, and total JSON body <=15 MB (four maximal bills exceed request limit). Check encoded aggregate body size before sending. Compress images, select files with Android SAF; do not unnecessarily decode large files on the UI thread. Bill IDs and uploadedAt are assigned by server.
+Returned claim fields:
+{id,employeeId,squadId,employeeName,entity,department,type,amount,description,eventName,
+ expenseDateTime,approvedBy,bills:[{id,fileName,fileType,dataUrl,uploadedAt}],status,
+ createdAt,updatedAt,reviewRemarks?,reviewedAt?}
+status = Pending | Approved | Rejected. submittedByRole, submittedByName, reviewedBy are not in employee projection. Claims appear in HR dashboard from the same server workspace.
+
+5.6 Remove own pending claim
+{"action":"delete-reimbursement","id":"<existing claim id>"}
+Only own Pending claim can be removed. Explicit user confirmation required; never call during automated testing on production. No edit/review/approve action is available for employee. Do not automatically delete records.
+
+6. SQUAD READ CONTRACT — GET /api/employee/squad
+================================================
+200 response:
+{
+ "people":[],
+ "notifications":[],
+ "following":[],
+ "followers":[],
+ "announcements":[],
+ "settings":{"version":"","url":"","notes":"","mandatory":false,"posting":true,"pushConfigured":false},
+ "posts":[],
+ "blocked":[]
+}
+These are existing shared app state projections. The server returns full authorized lists (no page/limit/cursor API). Use lazy rendering, local filtering and search; do not invent pagination. Following/followers/blocked are employee ID arrays; blocked is read-only legacy state, not a new block feature. Employee app should use server visibility as returned and never restore excluded posts.
+
+6.1 Directory: people[] schema
+{
+ "id":"EMP-DEMO-02","name":"Demo Colleague","designation":"Associate",
+ "department":"Creative","company":"Example Company","photo":"",
+ "email":"demo@example.invalid","whatsapp":"","birthday":false,"anniversary":false,
+ "joined":"2025-04-01","social":{"bio":"","cover":"","followers":0,"following":0}
+}
+All fields strings except birthday/anniversary boolean and social counts number.
+Only Active employees; directory spans active employees across companies. email = companyEmail, not personal email. whatsapp = configured WhatsApp; if missing do not invent/fallback to private phone. Birthday and anniversary computed by server (month/day in Asia/Kolkata; anniversary excludes current joining year) and returned as flags, not date of birth. joined is joiningDate. photo/cover are safe base64 image URI or empty strings.
+UI: big portrait, grid/list, local search over names/roles/team/company, filter by company/department/designation, sort A-Z/Z-A/recent join/celebrations. Use exact employee ID for navigation. WhatsApp external HTTPS wa.me/<digits> after normalizing number (web adds 91 for ten-digit assumed Indian mobile); validate number before opening, no auto-send. Email via Android ACTION_SENDTO mailto. Never request personal contacts permission. Missing contact means no button or unavailable.
+
+6.2 Feed: posts[] schema
+Illustrative visible post:
+{
+ "id":"POST-DEMO","authorId":"EMP-DEMO-02","text":"Example update",
+ "image":"","media":[{"id":"<media UUID>","mime":"image/jpeg"}],
+ "tags":["EMP-DEMO-01"],"options":["Yes","No"],"story":false,
+ "createdAt":"2027-01-01T06:30:00.000Z","expires":"",
+ "likes":1,"liked":false,"saved":false,"reactions":{"👍":1},"myReaction":"👍",
+ "poll":[{"option":"Yes","count":1},{"option":"No","count":0}],"myVote":"Yes",
+ "comments":[{"id":"COMMENT-DEMO","authorId":"EMP-DEMO-01","text":"Great!",
+ "createdAt":"2027-01-01T06:45:00.000Z"}]
+}
+Fields may be absent depending on type and older records. likes is a NUMBER (not array of users), liked and saved booleans, reactions is map emoji->count, myReaction/myVote optional strings. options array strings; poll counts; raw votes/reports are not exposed. comments may have optional replyTo comment ID. media array of {id,mime}; legacy image can be data URI. tags are employee IDs. Official posts use authorId="official", official=true, may have pinned, start, expires. Reposts may have repostOf and repost={id,authorId,text,image,media}, or null if original is no longer visible. Server excludes hidden, expired, future and ineligible posts. Pinned first, then most recent. Stories have story=true, expiry 24h; legacy non-official expiring posts can be treated as stories. Do not treat expiring official announcements as stories. No server feature for viewer counts or read receipts of stories. Videos/reels are existing video attachments, not a distinct upload API.
+
+Local UI tabs Feed/all, following, saved, videos; local search and profile author filter. Join authorId against people by id; display official as Shreyas Squad, fallback gracefully on missing person. Post share links: https://hrms.shreyasops.com/employee?tab=feed&target=<postId> (same portal authentication required; no publicly exposed post content). For native app links register verified Android App Links only if the domain association is later configured; otherwise handle website links internally when launched from app, without claiming OS verification.
+
+6.3 Notifications: notifications[] schema
+{id,title,text,createdAt,route,targetId,read,image?,link?,kind?}
+id opaque string; read boolean; route/targetId strings. image/link/kind supplied for announcement notifications. Up to 500 entries, newest first. Count notifications with read !== true for unread bell badge.
+Sources and route mapping:
+  Admin announcement: id = announcement id; route from announcement or "announcement", targetId announcement id
+  Comment on own post: id "comment:<commentId>", route feed, targetId post.id
+  Tagged in post: id "tag:<postId>", route feed, targetId post.id
+  Colleague birthday/anniversary: id "celebrate:<employeeId>:<date>", route directory, targetId employeeId
+  Payslip: id "pay:<payslipId>", route payslips, targetId payslipId
+  Reviewed HR request: id "req:<recordId>:<status>", route leave/bank/requests, targetId record.id
+  Reviewed claim: id "claim:<recordId>:<status>", route reimbursements, targetId claim.id
+Treat IDs as opaque; these prefixes explain source, not how to create records. createdAt may contain a legacy month or empty date; tolerate that. No direct notification creation or delete endpoint for employees.
+
+Allowed native screens: home, directory, feed, notifications, profile, documents, payslips, insurance, bank, reimbursements, leave, requests, rewards, speak-up, dna, careers. "announcement" is displayed in home/announcement detail. Notification tap: refresh data if needed, navigate to route and focus/open target record if visible, then mark read via section 7. Do not require mark-read success to navigate. For admin announcements routed to HR modules, targetId is still announcement ID, not a guaranteed HR record ID; open the module if no matching record. For removed/expired targets show unavailable and keep the user on safe page. External link opens only on explicit user action, HTTPS allowlist/validation, never send cookie to external browser. Legacy "connect" maps to directory, "life" to home in web links; no such screens in native.
+Deep link pattern /employee?tab=<allowed tab>&target=<id>, target validated against ^[\w:-]{1,150}$. Use URL encoding. No generic arbitrary URL navigation in app.
+
+6.4 Announcements: announcements[] schema
+{id,kind,title,text,image,link,route,target,value,start,end,frequency,pinned,enabled,push,createdAt}
+kind notification | popup | banner
+target all | company | department | employee
+frequency once | daily | launch
+pinned,enabled,push booleans. All others strings. Empty start/end means unbounded; server filters targeting and schedule. Only currently visible announcements returned; pinned first then newest. image data URI or empty. link valid HTTPS or empty. Legacy delivery bookkeeping not returned.
+Home renders banners and notifications; popup kind displays native modal with image/title/text, close and explicit link. Keep per-employee/announcement local dismissal metadata only: once = once until app data cleared, daily = once per local day, launch = once per app launch. This is separate from server read status, not a server popup dismissal endpoint.
+
+6.5 Release settings
+settings.version: version string (may be blank)
+settings.url: HTTPS release link (may be blank)
+settings.notes: release notes string
+settings.mandatory: boolean
+settings.posting: boolean — if false disable composing/reposting
+settings.pushConfigured: boolean — optional push availability
+Compare installed Android versionName numerically by dotted segments with settings.version. If newer version and valid URL, show notes and update link, nonmandatory dismiss allowed. If mandatory, follow update gating with actionable safe retry. Do not automatically install arbitrary APK or claim Play integration. No download unless user acts. No legacy chatEnabled feature.
+
+7. SQUAD MUTATIONS — POST /api/employee/squad
+=============================================
+All use JSON, max 2 MB body. Each success returns complete refreshed SquadState as in section 6. Serialize mutations; refresh after uncertain outcome. Do not auto-retry toggle/non-idempotent actions (like, save, follow, post, comment, repost) blindly. Server infers acting employee from session; do not accept acting identity fields from UI. IDs in body refer to existing authorized objects.
+
+7.1 Follow/unfollow (toggle)
+{"action":"follow","id":"<other active employee id>"}
+Self or non-active rejected. Read returned following array.
+
+7.2 Own social profile
+{"action":"social-profile","bio":"Example bio","cover":"data:image/jpeg;base64,<encoded photo>"}
+bio max 300 chars, optional; cover optional image data URI JPG/PNG/WebP max 1,400,000 encoded chars (~1 MB binary). Empty string clears bio/cover. Omitted keeps previous. This is distinct from workspace contact/profile photo.
+
+7.3 Create post / poll / story
+{
+ "action":"post",
+ "text":"Example post",
+ "image":"",
+ "media":["<previously uploaded media UUID>"],
+ "tags":["<active employee id>"],
+ "options":["Option A","Option B"],
+ "story":false
+}
+Only include media IDs from successful raw uploads by this user. image legacy inline photo or empty. Text max 3000 chars; at least one of text, inline image, attachment or poll. Up to six media IDs, deduplicated, max 20 active tags; options distinct nonempty strings each <=80 chars, max six, at least two if poll. Send no options or [] if not a poll. story=true makes 24-hour story. No custom author/id/date/expiry; server generates. Only when settings.posting true. Up to 2 MB JSON; don't embed raw video/base64 media in this JSON. If action fails after upload, preserve local draft and media IDs for manual retry; no media deletion endpoint.
+Text-only example: {"action":"post","text":"Example update"}
+Poll example: {"action":"post","text":"Team preference?","options":["A","B"]}
+Story example: {"action":"post","media":["<uploaded UUID>"],"story":true}
+
+7.4 Interactions
+{"action":"feed-vote","id":"<post id>","option":"Option A"}
+  option must match one of post.options exactly. Can change vote. No raw voter list.
+{"action":"like","id":"<post id>"}
+  toggles current user's like; reconcile from liked and likes.
+{"action":"reaction","id":"<post id>","emoji":"🎉"}
+  supported exact emojis: ❤️ 👍 🎉 🔥 👏. Replaces own prior reaction; no remove-reaction API.
+{"action":"comment","id":"<post id>","text":"Example comment"}
+{"action":"comment","id":"<post id>","text":"Example reply","replyTo":"<comment id>"}
+  comment text required <=1000 chars, max 200 comments/post; replyTo is optional existing comment ID on same post. Invalid replyTo becomes absent.
+{"action":"repost","id":"<post id>","text":"Example caption"}
+  only when posting enabled; original must be visible normal non-expiring, non-repost, non-story post. Caption <=3000, optional. If original later invisible repost details can be null.
+{"action":"save","id":"<post id>"}
+  toggles personal bookmark.
+{"action":"report","id":"<post id>"}
+  flags for dashboard moderation; duplicate reports from same user deduplicated. No reason field supported.
+{"action":"edit","id":"<own post id>","text":"Updated text"}
+  only own post, required nonblank <=3000. Does not edit media, polls or other properties.
+{"action":"delete","id":"<own post id>"}
+  only own post; server marks hidden, not physical SQL deletion. Require explicit confirmation. No comment edit/delete API.
+All post ids must be visible and allowed for current user; expired/hidden posts rejected. No like-count endpoint or reactions identity list.
+
+7.5 Mark notification read
+{"action":"notification-read","id":"<exact notifications[].id>"}
+Only currently visible notification ID valid. Idempotently records read receipt in Squad store for current employee. Server retains last 2000 distinct seen IDs. No "mark all" action; implement explicit sequential mark-read calls only when user chooses, respecting server load. No mark-unread/delete action. Read state syncs web/android through the server.
+
+7.6 Push token registration (optional)
+{"action":"push-register","token":"<real FCM device token>"}
+{"action":"push-unregister"}
+See section 9 for actual required configuration, session binding and notification routing.
+
+8. RAW MEDIA — POST /api/employee/squad-media
+=============================================
+Authenticated raw binary request, NOT multipart, JSON or base64. Content-Type exact allowed MIME:
+  image/jpeg, image/png, image/webp, video/mp4, video/webm
+X-Requested-With: ShreyasHRMS
+Request body: raw file bytes streamed from selected content URI. Each file <=15,000,000 bytes and actual supported signature/magic bytes. Up to 6 attachments on post. Server validates file signature, workspace quotas (500 MB aggregate, 2000 files). Upload success:
+{"id":"<server-generated UUID>","mime":"image/jpeg"}
+Then pass this id string in POST squad action post.media array. Upload alone does not create a post. Never invent IDs.
+Example curl (illustrative only; use real in-memory session in native):
+curl --request POST 'https://hrms.shreyasops.com/api/employee/squad-media' \
+ --header 'Content-Type: image/jpeg' --header 'X-Requested-With: ShreyasHRMS' \
+ --cookie '<authorized session cookie>' --data-binary '@local.jpg'
+Do NOT run this on production as a QA write.
+
+GET /api/employee/squad-media/{id}
+Authenticated raw media reader. 200 returns bytes, Content-Type of stored MIME, Cache-Control: private, no-store, Accept-Ranges: bytes. Owner can read own upload; other employees only when referenced by a visible authorized post and not blocked by legacy policy. 401 no session, 404 unavailable/not authorized, 503 storage unavailable. For video:
+  Range: bytes=0-1048575
+  206 Partial Content with Content-Range; 416 invalid range. Supports one byte range, including open-ended/suffix ranges, not multiple.
+Use Media3 OkHttp data source sharing session cookies; image loader same origin with secure cookie support. Stream/resize; no downloading all video thumbnails or prefetching all media. Do not publicly cache authenticated files; memory-only cache or appropriately encrypted private short-lived cache. Capture camera with temporary app-private URI via FileProvider or photo picker; keep file outside public gallery until user chooses. Never request broad storage access.
+
+9. FIREBASE PUSH AND DASHBOARD SYNC
+===================================
+Dashboard already supports app announcements, image popups, banners, app-version notices, targeting and Feed moderation. Android receives these with GET squad even without FCM.
+
+When settings.pushConfigured=true and the actual Firebase Android app is configured for the SAME Firebase project as the HRMS server:
+- Use Firebase Messaging Android client and Android 13+ POST_NOTIFICATIONS runtime permission. Create channel squad_updates with privacy-safe lockscreen content. Do not ask for permission at every launch.
+- After valid employee login and obtaining FCM registration token, POST squad action push-register. Token length <=4096, allowed chars A-Za-z0-9_:.-
+- Registration is tied to the employee account revision, server session and its expiry (8 hours). Register on renewed session and token change. If denied push capability or not configured, leave notifications center fully functional using polling.
+- On logout call logout; optionally first POST push-unregister, which removes registrations belonging to this employee's current session. Don't register before verifying session.
+- The server sends generic FCM notification title "Shreyas Squad", body "You have a new company update.", data {"announcementId":"<UUID>"}, channel squad_updates, private visibility. No sensitive payroll or personal notification text is carried in push.
+- On receive/tap, validate session, refresh squad, look up announcementId in currently visible notifications/announcements. Navigate using route/targetId. If missing or expired fallback safely. Never trust the payload as authoritative.
+- Backend sender checks scope, enabled account and expiration, works on a ~30s scheduled poll and sends up to 25 per pass. FCM acceptance is not proof device displayed notification. It currently sends announcement pushes, not general automatic pushes for each HR request/comment/payslip.
+- No Firebase service-account secrets in Android code or in AI Studio. Server-side FCM config remains on Hostinger (SQUAD_FCM_SERVICE_ACCOUNT_JSON, value not included). The Android Firebase client configuration must come from project's owner (google-services.json). Do not create a conflicting Firebase project or silently invent credentials. pushConfigured flag alone does not establish correct device configuration. Deployment and device testing are required.
+
+10. ADMIN DASHBOARD BOUNDARY (REFERENCE ONLY)
+=============================================
+DO NOT call admin routes from the employee Android app. Do not implement admin login, action calls or permissions in this client. Dashboard uses its separate administrator authentication and permissions. The following explains why data sync works:
+- GET/PUT /api/employee-accounts[/{id}]: actual methods GET collection, GET one, PUT one. Account configuration, username edit, password reset and access toggle are permission-gated. Android uses employee login only. Creating a new account is done in dashboard.
+- GET/POST /api/squad-admin: app.manage permission. Admin actions announcement (kind, title, text, image, link, route, target, value, start, end, frequency, pinned, push), toggle (id), settings (version, url, notes, mandatory, posting), moderate (id, hide), official (text, image, start, end, pinned). Android gets already-targeted results from employee/squad read route. No admin endpoint needed in APK.
+- Admin workspace/salary/request/reimbursement approvals and employee lifecycle remain on the existing HRMS dashboard. Approved changes show in the employee workspace on refresh; corresponding notification entries appear in Squad. Payslip issue, approval, termination, account reset and other privileged actions must stay in dashboard.
+- The broader existing HRMS has admin-only auth/admin accounts, scoped workspace, db state, AI utilities and onboarding routes; these are deliberately not included as callable employee API contract. Do NOT use /api/db/*, /api/scoped/workspace, /api/admins, /api/auth/* or /api/hola/* to implement employee screens. No full database snapshot, backup, restore, SQL credentials, or generic database client should ship in APK.
+- Chat and Squad Life removed in PR17. Never implement chat, conversations, internal messages, archive/chat blocks, donor request, food/weekend recommendations, discover, life or recommendation tools. Legacy actions message, message-edit, message-read, remove-message, block, donor, favorite, vote, request, respond, close under squad return 410. Note: workspace action request IS still supported for HR requests; Feed poll action feed-vote IS supported. Retired data is retained by existing backend for non-destructive preservation, not accessible in Android. Do not delete it.
+
+11. SYNCHRONIZATION AND ERROR HANDLING
+=======================================
+App architecture:
+  Shared ApiClient (OkHttp + Retrofit or equivalent)
+  Encrypted SessionStore / CookieJar
+  WorkspaceRepository: GET workspace + POST workspace
+  SquadRepository: GET squad + POST squad
+  MediaRepository: raw upload and authenticated download
+  AuthRepository: login/session/logout
+  Lifecycle-aware ViewModels with immutable StateFlow UI state
+  Native Compose Navigation, Material3, Coil, Media3
+Flow:
+  Launch -> verify session -> parallel fetch workspace and squad -> display actual data.
+  Login -> cookie saved securely -> validate returned employee identity -> load both projections.
+  Refresh both on app resume, reconnect, pull-to-refresh, notification tap and after relevant mutations. Existing web polls workspace every 10 seconds and squad every 8 seconds while visible. Native may use 10–30s foreground intervals, serialized/coalesced requests, lifecycle cancellation and exponential backoff. No background tight polling. No realtime socket API.
+  Use updatedAt as opaque revision/order marker for workspace snapshots. Don't let a stale GET overwrite a successful mutation (generation counter/serialization; do not assume arbitrary date parse). Squad has no updatedAt; tag in-flight calls with generation/revision in client. After any successful action use returned projection; refresh companion projection as relevant. Acknowledge success only after server confirms.
+  Use unique submission IDs and retry same id for same claim or HR request after uncertain transport outcome. For non-idempotent social actions don't automatically retry; first refresh to see if action already succeeded. Send explicit user intended changes only, never full workspace. Do not use offline queued HR writes.
+  For offline while valid signed-in UI, show offline state and no fake success; do not retain sensitive data across unauthorized sessions or cold offline launch. If necessary keep only small encrypted, account-scoped, time-limited presentation cache; clear on session revocation. No local HR database used as source of truth. Loading, empty, error and retry states per module.
+
+Status and response handling:
+200: parse and validate response schema, success; JSON action response full projection.
+206: media Partial Content.
+400: validation, operation unavailable, some Squad DB/concurrency/quota errors. Parse {"error":string} if available. Do not assume every 400 is user input.
+401: invalid/expired session or login invalid. For authenticated calls clear credential and protected state, return to login. Deduplicate simultaneous 401 handling.
+403: invalid request origin/header or permission denied. Check correct client headers/config; don't bypass.
+404: unavailable media/not authorized, unknown route. Do not probe other users.
+409: workspace optimistic concurrency busy (retry after refresh and explicit user action).
+410: retired feature; hide/disable, never recreate.
+413: payload too large; reduce attachment size.
+416: unsupported/invalid media Range, let player handle.
+429: sign-in throttled; no repeated attempts.
+500/503: unavailable backend/storage; display retry with safe backoff.
+Non-JSON media error: handle by status; don't crash parsing. HTML from API is wrong deployment.
+Network/TLS/timeout/cancellation: separate from HTTP response. No success assumption. No automatic retries of POST on unknown outcomes. After timeout refresh read state before allowing resubmit.
+No HTTP endpoint documents a structured validation errors array; primary error shape {"error":"message"}. Keep user messages safe, no logs of response bodies.
+
+12. SCREEN-TO-API CHECKLIST FOR AI STUDIO
+========================================
+Screen/feature               Read                               Write / action
+Login                        GET employee/session               POST employee/login
+Logout                       --                                 POST employee/logout
+Home hero / employee photo   GET employee/workspace             POST workspace profile (dpDataUrl)
+Home announcements           GET employee/squad                 --
+Profile / contact            GET employee/workspace             POST workspace profile
+Directory + celebrations     GET employee/squad.people          follow; external email/WhatsApp
+Social profile               GET employee/squad.people.social   social-profile; follow toggle
+Feed / stories / videos      GET employee/squad.posts           post, feed-vote, reaction, like,
+                                                                comment, repost, save, report, edit,
+                                                                delete; raw media upload
+Notifications / unread       GET employee/squad.notifications   notification-read
+Popup / app update           GET employee/squad.announcements & settings local dismissal / open validated link
+Payslips                     GET workspace.employee.payslips    local render, print, download/share only
+Insurance                    GET workspace.employee.insurance   local card decode/download only
+Documents / assets           GET workspace.employee             local view/download only
+Bank                         GET workspace.employeeRequests + employee POST workspace request bank-update
+Leave                        GET workspace.employeeRequests     POST workspace request leave
+General HR requests          GET workspace.employeeRequests     POST workspace request general
+Reimbursements               GET workspace.reimbursements        POST workspace reimbursement;
+                                                                delete-reimbursement own pending only
+Push                         GET squad.settings                 push-register / push-unregister
+The prefixes in the table are shorthand; use exact full paths in section 2.
+
+13. UI AND NATIVE QUALITY REQUIREMENTS
+======================================
+Original premium Shreyas Squad identity, consistent dark charcoal #101113 / #1B1D20,
+gold accent #FFDA35, high-contrast text #F4F5F7. No white-on-white text/input surfaces.
+Native Kotlin / Jetpack Compose; no WebView or scraping. Use Material3 controls,
+edge-to-edge with system insets, large titles and touch targets, stable item keys,
+LazyColumn/LazyVerticalGrid, image decoding off main thread, accessibility labels,
+respect system reduced-motion preferences, smooth animations, haptic feedback.
+Four bottom tabs: Home, Directory, Feed, Profile. Header branded logo, notification bell
+with unread count, hamburger; sign out in menu. Home borderless full-bleed user photo
+about 70% viewport, Hola first name, role and department, no payslip/claim summary cards.
+All HR screens available from menu. Notification deck with stacked cards, visible unread
+state and actual destination. Feed with real employee posts and media, not sample data.
+No Chat or Squad Life. Speak Up allows private case-specific replies only (see section 17). Offline and errors must be actionable. No artificial sleeps or
+blocking all screens while loading unrelated data. Never sacrifice data security for animation.
+
+14. TEST / ACCEPTANCE PLAN (NO PRODUCTION DATA CHANGES BY AUTOMATION)
+====================================================================
+Use local MockWebServer/fake repository fixtures in development only, visibly marked as
+preview. The actual signed APK must use existing HTTPS backend, not fallback to fixtures.
+Run Android unit/UI tests and verify build. Use mock/staging for all writes, moderation,
+deletion, account toggles and error simulation. Do not automatically submit test posts,
+claims, bank changes or leave requests to production. If a production test account and
+explicit permission are later provided by HR, a supervised test can exercise only
+approved records; otherwise use read-only integration checks and local mocks.
+
+Acceptance checks:
+[ ] Correct native package/Gradle project builds, no WebView dependency for HR screens.
+[ ] Login 200 + Set-Cookie, persistence within 8h, session verification and expiry.
+[ ] Invalid login/429/503 gracefully handled, no credentials in logs.
+[ ] Employee's own data only, active directory contains only safe fields, no dummy contacts.
+[ ] Server dashboard changes reflected after refresh, no mutations from GET.
+[ ] Profile expectedFields conflict and idempotent record creation tested against mock.
+[ ] Bank pending status, leave date validation, four-bill limits, status/remarks.
+[ ] Insurance PDF/image card, documents, payslip stored amounts and official snapshot.
+[ ] Feed creation/media/replies/reposts/poll/like/save/follow and visibility, using mocks.
+[ ] Notifications target route + targetId, unread counts, mark read and cross-device sync.
+[ ] Announcement schedule/targeting, popup display rules, version compare.
+[ ] FCM conditional behavior, generic push, token renewal/expiry, permission denied.
+[ ] Proper offline, 401 revoked session, 410 retired actions, 413 files too large, 416 media.
+[ ] Camera/file picker, safe Downloads/SAF and FileProvider share, Android back navigation.
+[ ] All foreground calls stop on logout/background; sensitive UI/cache cleared on logout.
+[ ] No admin/DB endpoints called by native app, no DB credentials and no MySQL writes except
+    ordinary user-requested existing employee API operations.
+[ ] No chat, Squad Life or unsupported endpoints, no new backend, no fake success.
+[ ] APK emulator/device test, install and responsive scroll performance verified.
+
+15. SOURCE TRACEABILITY
+=======================
+Repository: https://github.com/raaajspace/shreyashrmsai
+Reference: https://github.com/raaajspace/shreyashrmsai/commit/ad21f2810cfca94d4627aeb394ab71242b4484cb
+Source files used:
+ server.ts — route install order, no-store, auth boundary, request error handler
+ server/employeePortal.ts — session, employee projection, allowed mutation and account routes
+ server/squadApp.ts — directory, notifications, feed, admin announcements, push worker
+ server/squadMedia.ts — raw upload, authenticated media, range, quotas
+ server/squadIntegrations.ts — optional FCM sender and notification payload
+ src/types/employee.ts — original model fields
+ src/utils/employeePortalApi.ts, src/utils/authApi.ts, src/utils/squadApi.ts — web API calls
+ src/utils/squadLinks.ts — allowed deep links
+ src/components/EmployeePortal.tsx, SquadExperience.tsx, SquadHeader.tsx,
+ EmployeeInsurance.tsx — actual existing UI flows
+ tests/employee-portal-access.test.mjs, tests/squad-app.test.mjs,
+ tests/web-portal-navigation.test.mjs — source-level contract tests
+This is an employee-client integration reference; deployment version, live session and
+push/device configuration need separate verification. It does not grant any access.
+
+16. INSTRUCTIONS TO GOOGLE AI STUDIO — BUILD FROM THIS DOCUMENT
+================================================================
+Build the native Android project using exactly this existing API contract. Do not invent
+endpoints, mock production data, add a server or a database, change Hostinger, change
+MySQL, ask for database credentials, include admin authority or restore removed features.
+All features must use the exact method, content type, payload and response specified.
+Use the attached UI references as visual inspiration and our original Shreyas branding.
+Return a fully buildable Kotlin/Compose Gradle project, a verified test APK if available,
+a list of implemented screens and API calls, test results, and a clear list of any
+unsupported or unverified integration features. Do not mark FCM or other functionality
+as complete until configured and tested on an actual target. Ask for the minimum missing
+non-secret assets or configuration separately. Treat live employee credentials as
+interactive input on the app, not part of the generated project or AI prompt.
+
+17. NEW ENGAGEMENT API — REWARDS, SPEAK UP, EVENTS, DNA, CAREERS
+================================================================
+This section describes the additional implementation on feature/squad-engagement-careers.
+Do not assume routes are live until the new source has been merged and the complete
+Node.js application deployed. No database credentials are needed by Android. Existing
+workspace and squad routes remain unchanged. No standalone attendance, chat or Squad
+Life feature. Keep existing home hero height (70% of viewport), four-tab navigation
+and premium dark design. Add compact Rewards, Speak Up, DNA and Careers shortcuts
+under hero and in menu.
+
+17.1 Read and write
+GET /api/employee/engagement
+POST /api/employee/engagement
+Same employee cookie, X-Requested-With: ShreyasHRMS and JSON authentication rules.
+POST body up to 9 MB. Every successful write returns the full current engagement
+projection; job-share also includes link. No separate login or JWT.
+Error format {"error":"message"}. 400 input/action error, 401 session invalid, 403
+permission/origin, 413 oversized, 503 backend unavailable. Keep all mutation IDs
+stable on retries when an action accepts a client-generated id; avoid automatically
+retrying case replies or admin-generated items.
+
+Read response:
+{
+ "points":0,
+ "ledger":[],
+ "events":[],
+ "verification":[],
+ "availableEvents":[],
+ "ideas":[],
+ "cases":[],
+ "anonymousConfigured":false,
+ "jobs":[],
+ "referrals":[],
+ "policies":[],
+ "rewards":[],
+ "redemptions":[],
+ "notifications":[]
+}
+points is numeric server-calculated balance, never recompute client-side from
+incomplete state. Ledger entries: {id,points,reason,createdAt,source}.
+points can be positive or negative (adjustment/redemption), source strings include
+service, attendance, event, idea, story, incident, manual, adjustment,
+referral-join, referral-year, redemption, redemption-refund.
+All examples below are placeholders and must not be submitted to production.
+
+Files used by engagement endpoints (events, incident evidence, case replies, ideas,
+reward item images and job application fields):
+{ "name":"proof.jpg", "mime":"image/jpeg", "dataUrl":"data:image/jpeg;base64,<bytes>" }
+Supported MIME image/jpeg, image/png, image/webp, application/pdf; valid magic bytes;
+max 2,000,000 binary bytes per file; encoded max 2,800,000 chars. Max 3 attachments
+per evidence[] list, overall request max 9 MB (administrative mutation global
+JSON limit may be 15 MB; still respect these file limits). Reward item image must
+be an image. Files are private base64 payloads stored in isolated engagement
+records, not publicly accessible URL. Validate and decode locally; no arbitrary
+HTML/file execution, no external image upload. Case record max 8 MB total stored
+JSON across evidence/replies, including base64; show storage errors. Evidence
+videos are not supported by this new contract; existing Feed video upload stays
+unchanged. Broad object storage can be added later as file usage grows.
+
+17.2 Event participation (Rewards -> My Events)
+GET engagement.availableEvents: {id,title,date,location,enabled,createdAt}.
+Employee may select registered event or describe an unlisted event.
+POST:
+{"action":"event-submit","id":"<UUID>","eventId":"","eventName":"Example event",
+ "eventDate":"2027-01-01","location":"Example venue","role":"Production",
+ "description":"<actual contribution>","evidence":[{"name":"proof.jpg","mime":"image/jpeg","dataUrl":"data:image/jpeg;base64,<bytes>"}]}
+eventId optional existing event ID (empty = unlisted); event date cannot be future.
+eventName 180, location 180, role required <=180, description required <=3000.
+At least one valid evidence file. Client-generated UUID. Server resolves actual
+employee and POC from HR workspace; cannot choose arbitrary verifier. If POC
+matches exactly one active member by existing ID, Squad ID or full name, the server
+notifies that POC; otherwise admin can review an unassigned claim.
+Events response: {id,employeeId,squadId,name,company,department,eventId,eventName,
+eventDate,canonical,location,role,description,evidence,pocId,pocStatus,status,
+createdAt,pocRemarks?,pocReviewedAt?,reviewRemarks?,reviewedAt?,reviewedBy?}.
+status Pending / Approved / Rejected; pocStatus Pending / Not assigned /
+Verified / Not verified. Count approved participation entries for event count.
+POC view verification[] contains assigned pending entries only.
+{"action":"event-verify","id":"<participation id>","decision":"Verified","remarks":""}
+decision Verified or Not verified, remarks max 1000. Only assigned POC can act.
+Admin decides final approval (100 points once per employee/event; office workers
+and event workers use same rule). Duplicate normalized name/date or registered
+event claims prevented; POC override requires admin reason. No employee approval.
+If an unlisted event is submitted under a different spelling, manual reviewer
+must verify it is not duplicate.
+
+17.3 Ideas
+{"action":"idea-submit","id":"<UUID>","title":"Example concept","category":"Event concept",
+ "description":"<proposal>","evidence":[]}
+Categories: Event concept, Marketing, Creative, Cost saving, Business opportunity,
+Process improvement, Technology / AI, Other. Title <=180, description <=5000.
+ideas[]: {id,employeeId,squadId,name,title,category,description,evidence,status,
+createdAt,reviewRemarks?,reviewedAt?,reviewedBy?}. Status Submitted / Under Review /
+Accepted / Implemented / Rejected. 200 points only when implemented.
+
+17.4 Speak Up
+Categories exact strings: Workplace misconduct; Gossiping & rumours;
+Sexual harassment / PoSH; Bullying & discrimination; Policy violations;
+Fraud & unethical practices; Other incidents.
+{"action":"incident-submit","id":"<UUID>","anonymous":true,
+ "category":"Workplace misconduct","incidentDate":"2027-01-01",
+ "incidentTime":"12:30","location":"","involved":"","witnesses":"",
+ "description":"<private report>","evidence":[]}
+incidentDate required YYYY-MM-DD, not future; time <=40, location <=180,
+involved/witnesses <=1000 each, description required <=5000.
+Anonymous mode is available only when anonymousConfigured=true. If false, clearly
+explain unavailable and offer identified mode or HR alternative; never silently
+convert anonymous into identified.
+cases[]: {id,category,anonymous,incidentDate,incidentTime,location,involved,witnesses,
+description,evidence,status,createdAt,replies,reviewRemarks?,reviewedAt?};
+identified cases additionally include own employeeId/name/squadId. Anonymous
+case does not include identity. Replies {id,from:"Reporter"|"Reviewer",text,
+evidence,createdAt}. Only own cases returned. No data cached in public storage.
+Anonymous evidence filenames are normalized; contents/metadata may themselves
+reveal identity. Do not promise absolute anonymity from server operators or
+from content provided by the reporter. Admin and Super Admin ordinary case/ledger
+interfaces never expose encrypted identity mapping or confidential reward rows.
+PoSH separate access permission; HR must designate proper reviewers.
+Status Submitted / Under Review / Additional Information Required /
+Investigation in Progress / Resolved / Substantiated / Not Substantiated / Closed.
+{"action":"incident-reply","id":"<case id>","text":"<private case response>","evidence":[]}
+text required <=3000, max 100 replies, total per-record storage limit applies.
+Case replies are only to authorized case reviewers, NEVER general messaging.
+Closed/Substantiated/Not Substantiated are final. 50 points for substantiated
+cases; credit confidentially, not visible in admin reward history. No credit
+for filing; good-faith reporting is not penalized. Case status is administrator
+controlled. On app login check case notifications and display own case history.
+Do not show public case content or report leaderboard. For anonymous cases avoid
+showing incident-related lockscreen details.
+
+17.5 Rewards rules, store, redemptions
+Existing HRMS joiningDate drives service rewards: 500 at six months once, another
+500 at first anniversary (first year total 1000), 1000 each later year. Existing
+active employees receive completed milestones on first reconciliation, once.
+Story: 5 points for each eligible published visible story since feature activation;
+worker runs approx every minute. No rewards for historical stories before
+activation, hidden stories before processing, or official posts. No extra upload
+API. Reward registration does not award points from client.
+Attendance: 10 per verified attendance day from confirmed Paid payslip
+attendanceDays (new optional payroll field, NOT paidDays/LOP inferred). No separate
+attendance screen. Payroll reversed/corrected -> ledger adjustment. If attendance
+was not recorded, do not estimate or display points as earned. Ambiguous duplicate
+paid periods are skipped. Existing historical payroll has no attendanceDays unless
+entered and verified through payroll; no backfill from paid days.
+Manual rewards and negative/positive adjustments only via permissioned dashboard.
+Referral: 50 on HR linking actual active joined employee to the application;
+500 more after one year of continuous service (existing joining date/status and
+recorded joinedAt used; do not infer from candidate submissions).
+Server ledger idempotent by employee + source + milestone. Balance may go negative
+after payroll correction; don't invent credits to cover it.
+rewards[]: {id,title,description,points,stock,enabled,image,createdAt}; image null
+or file object with data URL.
+{"action":"redeem","id":"<UUID>","itemId":"<reward item id>"}
+Server validates stock/available balance, atomically reserves stock and debits.
+redemptions[]: {id,employeeId,name,squadId,itemId,title,points,status,createdAt,
+reviewRemarks?,reviewedAt?,reviewedBy?}; Pending / Approved / Rejected / Fulfilled.
+If rejected, refund and stock restore are automatic; no employee cancellation API.
+No cash payment or payment gateway.
+
+17.6 Shreyas DNA
+policies[]: {id,title,content,version,enabled,createdAt,updatedBy,acknowledged}.
+Display policy content as plain text with safe line breaks; no HTML injection.
+The new backend seeds existing Shreyas DNA principles and workplace policy text
+and existing reference documents (including PoSH/redressal and privacy text) from the repo's existing onboarding content (does not change old records).
+HR can version and publish more policies. Acknowledge exact version:
+{"action":"policy-ack","id":"<policy id>","version":1}
+If version changes refresh and ask user to review again. Acknowledgements
+are immutable/idempotent per person+policy+version. Link to
+https://dna.shreyasgroup.net/ via external browser if needed.
+No automatic acknowledgement on behalf of user.
+
+17.7 Careers and referral link sharing
+jobs[]: {id,title,company,department,location,description,experience,employmentType,
+deadline,fields,version}. Only enabled/not expired jobs. Dynamic fields[]:
+{id,label,type,required,options}. type text/textarea/email/phone/number/date/select/
+checkbox/file; options strings for select; other types options=[].
+Employee reads job data from engagement. To share:
+{"action":"job-share","id":"<job id>"}
+Response full projection plus:
+{"link":"/jobs/<job id>?squadId=<existing Squad ID>&ref=<server opaque token>"}
+Resolve relative link with https://hrms.shreyasops.com, open/share via Android
+external browser/share intent, never alter parameters. Link must contain both
+Squad ID and unguessable server token, preventing forged referral attribution.
+No employee access to candidate answers/files.
+referrals[]: {id,jobId,jobTitle,status,createdAt,joinedAt,yearCompleted}.
+Status Submitted / Under Review / Shortlisted / Interview Scheduled / Selected /
+Offered / Joined / Rejected. Show only current employee's referrals.
+No Android applicant sign-up or forced install. Applicant uses PUBLIC web browser.
+
+17.8 Public browser-only application endpoints (not required in Android app)
+GET /api/jobs => {"jobs":[job objects]}
+GET /api/jobs/{id} => {"job":job object}; 404 if not published/expired.
+Public paths /jobs and /jobs/{id} use same dynamic form. Share URLs are normal HTTPS.
+POST /api/jobs/apply (browser only; same-origin Origin + X-Requested-With
+ShreyasHRMS + application/json; rate-limited, no employee/admin cookie)
+{
+ "id":"<UUID>","submissionKey":"<64 random hex characters>",
+ "jobId":"<job id>","version":1,
+ "answers":{"<field id>":"value"},
+ "ref":"<token from link or empty>","squadId":"<Squad ID from link or empty>",
+ "consent":true
+}
+Answers keyed by current field IDs only; required validation server-side; checkbox
+boolean, number JSON number, date YYYY-MM-DD, select exact option, file attachment
+object; text max 4000 chars. Applicant consent required. Direct application: both
+ref/squadId empty. Referral: both valid and matching active referrer and job.
+Do not let applicant modify referral credit or choose a referrer. Old version
+rejected; refresh form. Preserve original form/answers per application even
+when job field definitions change. 201 {"id":"<application reference>","ok":true}.
+Same ID + submissionKey/job returns existing success on retry; not a query for
+private applicant data. Never send submissionKey to third parties.
+External applicants never install Android or sign into employee portal.
+
+17.9 Engagement notifications and synchronization
+notifications[]: {id,title,text,route,targetId,createdAt,read}.
+Merge with existing GET squad notifications to count unread; tag with source
+"engagement" in local UI. Sort by timestamp. New routes rewards, speak-up, dna,
+careers. Navigate to record if available. For engagement notification read:
+{"action":"notification-read","id":"<engagement notification id>"}
+POST /api/employee/engagement; existing squad notifications still use POST squad.
+New in-app notification types event verification/review, reward transactions,
+referral status, case updates, DNA updates, redemption reviews.
+No automatic FCM for new engagement records; current FCM announcement workflow
+continues unchanged. Poll engagement about every 15–30 seconds only while active,
+refresh on resume, notification tap and after writes. No realtime protocol.
+
+18. ADMINISTRATIVE OPERATIONS — REFERENCE ONLY, NEVER CALL FROM APK
+=================================================================
+GET/POST /api/engagement-admin — separately authenticated admin cookie.
+GET /api/engagement-admin/pending — permission-filtered pending notifications.
+Dashboard sections Jobs & Referrals and Squad Engagement. Admin response
+permissions {rewards,events,ideas,jobs,dna,incidents,posh}; only authorized data
+projected. New role keys engagement.rewards, engagement.events, engagement.ideas,
+engagement.jobs, engagement.dna, engagement.incidents, engagement.posh.
+Admin actions reference:
+event-save {id?,title,date,location,enabled}
+event-review {id,status:"Approved"|"Rejected",remarks,override?:boolean}
+idea-review {id,status,remarks}
+incident-update {id,status,remarks}
+incident-reply {id,text,evidence[]}
+manual-reward {id:<UUID>,employeeId,points,reason}
+reward-adjust {id:<UUID>,transactionId,points,reason}
+reward-item-save {id?,title,description,points,stock,enabled,image?}
+redemption-review {id,status:"Approved"|"Rejected"|"Fulfilled",remarks}
+job-save {id?,expectedVersion?,title,company,department,location,description,
+ experience,employmentType,deadline,enabled,fields[]}
+job-toggle {id,enabled}
+application-review {id,status,joinedEmployeeId?,remarks}
+policy-save {id?,expectedVersion?,title,content,enabled}
+policy-toggle {id,enabled}
+Never package these administrator capabilities or credentials inside Android.
+
+19. DEPLOYMENT / SAFETY
+======================
+This enhancement introduces isolated hrms_engagement_records_v1 and
+hrms_engagement_locks_v1 tables in the existing MySQL database. Tables created
+lazily with CREATE TABLE IF NOT EXISTS; each record keyed by workspace,
+collection, record ID. Transactions write only new/changed engagement rows.
+No existing HRMS table migration, data reset, direct Android SQL or deletion.
+The payroll draft/payslip schema adds only optional attendanceDays for future
+verified attendance entries. Existing records remain unchanged.
+
+Before merging/deploying take your normal verified MySQL backup. Ensure database
+account has CREATE/SELECT/INSERT/UPDATE for the two new tables. Set a random
+32-byte hex SQUAD_REPORT_IDENTITY_KEY on Hostinger for anonymous reporting.
+Generate privately, keep stable and backed up; never put in Git or AI Studio.
+Without this key anonymous mode is disabled; identified cases still work.
+The key is not the FCM key. Existing FCM settings remain optional.
+For confidential reviews assign appropriate role permissions and review policy
+before launch. A database/server operator with privileged access is not bound
+by the ordinary admin interface; explain the limits of anonymity.
+Reward rule values are fixed in server code for this version.
+New attachment file storage is limited to the isolated MySQL records; consider
+private object storage later for large volume. No production data was used in
+local tests. Run backup and staging acceptance tests before release. The
+deployment, live login, device performance and FCM are not verified by this
+document. Do not generate credentials or fake server responses.
+
+20. ANDROID UI UPDATE INSTRUCTIONS
+===================================
+Add compact shortcuts under unchanged home hero: Shreyas DNA, Speak Up,
+Squad Rewards, Careers. Keep dark premium theme, existing bottom tabs and
+hamburger. Rewards balance hero card, transaction list, event/ideas/store
+subtabs, career portrait imagery, job share button, case reference and private
+reply screens. Do not display full sensitive reports in home/notifications.
+Public application links open external browser; no forced app download.
+All new UI states read actual engagement response; handle feature unavailable
+until merged and deployed. Current splash/login branding may continue using
+existing approved repository assets; use actual company media from the
+careers site only when supplied/verified. Never generate fake employee photos.

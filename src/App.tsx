@@ -4,6 +4,7 @@
  */
 import { useEffect, useState,lazy,Suspense,Component,type ReactNode } from 'react';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
+const PublicJobs=lazy(()=>import('./components/PublicJobs'));
 const PublicHola=lazy(()=>import('./components/PublicHola').then(m=>({default:m.PublicHola})));
 import { ScopedDashboard } from './components/ScopedDashboard';
 import { LoginScreen } from './components/LoginScreen';
@@ -16,13 +17,14 @@ export type { ActiveSession } from './utils/authApi';
 
 export default function App() {
   const publicMode=window.location.pathname==='/hola'||window.location.pathname==='/hola/preview'||new URLSearchParams(window.location.search).has('hola');
+  const jobsMode=/^\/jobs(?:\/[^/]+)?\/?$/.test(window.location.pathname);
   const employeeMode = /^\/employee\/?$/.test(window.location.pathname);
   const [session, setSession] = useState<ActiveSession | EmployeeSession | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [sessionError,setSessionError]=useState(false),[attempt,setAttempt]=useState(0);
 
   useEffect(() => {
-    if(publicMode)return;
+    if(publicMode||jobsMode)return;
     const controller = new AbortController();
     setCheckingSession(true);setSessionError(false);
     // Never accept the old client-forgeable session as authentication.
@@ -65,6 +67,7 @@ export default function App() {
     }
   };
 
+  if(jobsMode)return <RouteBoundary><Suspense fallback={<RouteLoading/>}><PublicJobs/></Suspense></RouteBoundary>;
   if(publicMode)return <RouteBoundary><Suspense fallback={<RouteLoading/>}><PublicHola/></Suspense></RouteBoundary>;
 
   if (checkingSession) {

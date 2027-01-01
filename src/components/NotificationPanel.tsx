@@ -49,6 +49,7 @@ interface NotificationPanelProps {
   onMarkAllRead: (allIds: string[]) => void;
   onOpenProfile: (employeeId: string) => void;
   onNavigateView: (viewId: string) => void;
+  engagementItems?: {id:string;title:string;route:string;createdAt:string}[];
 }
 
 export function NotificationPanel({
@@ -61,6 +62,7 @@ export function NotificationPanel({
   onMarkAllRead,
   onOpenProfile,
   onNavigateView,
+  engagementItems = [],
 }: NotificationPanelProps) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'all' | NotificationCategory>('all');
@@ -258,8 +260,9 @@ export function NotificationPanel({
       }
     }
 
+    for(const n of engagementItems)items.push({id:'engagement-'+n.id,category:'actions',title:n.title,subtitle:'Squad Engagement · Review pending',meta:new Date(n.createdAt).toLocaleDateString(),priority:0,icon:'reminder',action:()=>onNavigateView(n.route)});
     return items.sort((a, b) => a.priority - b.priority);
-  }, [employees, festivals, managedAssets, onNavigateView, onOpenProfile, reminders]);
+  }, [employees, festivals, managedAssets, onNavigateView, onOpenProfile, reminders, engagementItems]);
 
   const readSet = useMemo(() => new Set(readIds), [readIds]);
   const unreadCount = notifications.filter((n) => !readSet.has(n.id)).length;

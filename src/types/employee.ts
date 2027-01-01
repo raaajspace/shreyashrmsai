@@ -91,6 +91,8 @@ export interface PayslipRecord {
   totalDaysInMonth?: number;
   workingDays: number;
   paidDays?: number;
+  /** Verified actual attendance for rewards; optional, not inferred from paid days. */
+  attendanceDays?: number;
   lopDays: number;
   grossSalary: number;
   basicSalary: number;
@@ -398,6 +400,13 @@ export type PermissionKey =
   | 'assets.manage'
   | 'mediaManager.view'
   | 'app.manage'
+  | 'engagement.rewards'
+  | 'engagement.events'
+  | 'engagement.ideas'
+  | 'engagement.jobs'
+  | 'engagement.dna'
+  | 'engagement.incidents'
+  | 'engagement.posh'
   | 'contacts.manage'
   | 'reimbursements.manage'
   | 'requests.manage'

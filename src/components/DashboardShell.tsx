@@ -1,3 +1,5 @@
+import {engagementApi} from '../utils/engagementApi';
+import {EngagementAdmin} from './EngagementAdmin';
 import {AppManagement} from './AppManagement';
 import {canManageEmployeePortal} from '../utils/rolePermissions';
 import {isPfEnabled} from '../utils/payrollDivision';
@@ -557,6 +559,8 @@ export function DashboardShell({
     return invites.filter((inv) => inv.entity ? inv.entity===activeCompany : !inv.employeeId || empIds.has(inv.employeeId));
   }, [activeCompany, invites, scopedEmployees]);
 
+  const [engagementItems,setEngagementItems]=useState<{id:string;title:string;route:string;createdAt:string}[]>([]);
+  useEffect(()=>{if(permissions!==null&&!permissions?.some(p=>p.startsWith('engagement.')))return;const c=new AbortController();let loading=false;const load=async()=>{if(document.hidden||loading||c.signal.aborted)return;loading=true;try{const r=await engagementApi('/api/engagement-admin/pending',undefined,c.signal);if(!c.signal.aborted)setEngagementItems(r.items||[])}catch{}finally{loading=false}};void load();const t=setInterval(load,30000);return()=>{c.abort();clearInterval(t)}},[permissions]);
   const allowedViewIds = permissions
     ? (() => {
         const set = new Set<string>();
@@ -612,6 +616,8 @@ export function DashboardShell({
           set.add('media-manager');
         }
         if (hasPermission(permissions, 'app.manage')) set.add('app-management');
+        if (hasPermission(permissions, 'engagement.jobs')) set.add('jobs');
+        if (permissions?.some(p=>p.startsWith('engagement.')&&p!=='engagement.jobs')) set.add('engagement');
         if (hasPermission(permissions, 'contacts.manage')) {
           set.add('contacts');
         }
@@ -2790,6 +2796,7 @@ export function DashboardShell({
               onMarkAllRead={handleMarkAllNotifsRead}
               onOpenProfile={(id) => setSelectedEmployeeId(id)}
               onNavigateView={handleSelectView}
+              engagementItems={engagementItems}
             />
 
             <div ref={menuContainerRef} className="relative shrink-0">
@@ -3467,6 +3474,10 @@ export function DashboardShell({
                       }}
                     />
                   </motion.div>
+                ) : activeViewId === 'jobs' ? (
+                  <EngagementAdmin key="jobs" jobsOnly/>
+                ) : activeViewId === 'engagement' ? (
+                  <EngagementAdmin key="engagement"/>
                 ) : activeViewId === 'app-management' ? (
                   <AppManagement/>
                 ) : activeViewId === 'contacts' ? (

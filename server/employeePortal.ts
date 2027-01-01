@@ -1,3 +1,5 @@
+import {installEmployeeEngagement} from './engagement.ts';
+import type {EngagementStore} from './engagementStore.ts';
 import type {MediaStore} from './squadMedia.ts';
 import {installSquadEmployee,revokeSquadPush} from './squadApp.ts';
 import express,{type Express,type Request,type Response} from 'express';
@@ -35,7 +37,7 @@ export function employeeView(data:Data,emp:Data){
  const entities=arr(data.entities).filter(e=>e.name===emp.entity).map(e=>pick(e,['id','name','legalName','logoDataUrl','address']));
  return {employee,entities,employeeRequests:arr(data.employeeRequests).filter(r=>r.employeeId===emp.id).map(ownRecord),reimbursements:arr(data.reimbursements).filter(r=>r.employeeId===emp.id).map(ownRecord)};
 }
-export function installEmployeePortal(app:Express,production:boolean,store:Store,accounts:EmployeeAccounts|null,squadStore:Store=null,workspace="shreyas-main",squadMedia:MediaStore=null){
+export function installEmployeePortal(app:Express,production:boolean,store:Store,accounts:EmployeeAccounts|null,squadStore:Store=null,workspace="shreyas-main",squadMedia:MediaStore=null,engagementStore:EngagementStore|null=null){
  let origin='';
  try{const u=new URL(process.env.APP_URL||'');if(!u.username&&!u.password&&(u.protocol==='https:'||!production&&u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))origin=u.origin;}catch{}
  const cookie=production?'__Host-shreyas_employee_session':'shreyas_employee_dev';
@@ -65,6 +67,7 @@ export function installEmployeePortal(app:Express,production:boolean,store:Store
    next();
  });
  installSquadEmployee(app,squadStore,workspace,authenticate,squadMedia);
+ installEmployeeEngagement(app,engagementStore,authenticate);
  app.post('/api/employee/login',express.json({limit:'8kb'}),async(req,res)=>{
    const u=typeof req.body?.username==='string'?req.body.username.trim().toLowerCase():'',p=req.body?.password;
    const now=Date.now();for(const [k,v] of attempts)if(v.until<=now)attempts.delete(k);
