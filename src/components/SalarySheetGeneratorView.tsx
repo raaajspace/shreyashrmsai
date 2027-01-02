@@ -44,6 +44,14 @@ import {
   type PayrollDraftRow,
 } from '../utils/salarySheetUtils';
 import { isSafeImageOrDocUrl } from '../utils/settingsDefaults';
+import {
+  formatSalarySheetRemarks,
+  getEmployeeSheetRemark,
+  restoreSalarySheetRemarks,
+  salarySheetRemarksScope,
+  snapshotSalarySheetRemarks,
+  type EmployeeSheetRemarks,
+} from '../utils/salarySheetRemarks';
 import { CustomizeFieldsButton } from './CustomFieldsSection';
 
 interface SalarySheetGeneratorViewProps {
@@ -152,6 +160,8 @@ export interface SavedSalarySheetRecord {
   preparedBy: string;
   sheetNote: string;
   selectedEmployeeIds: string[];
+  employeeRemarks?: EmployeeSheetRemarks;
+  sourceRunId?: string;
   visibleFields: VisibleFieldsConfig;
   rowCount: number;
   totalGross: number;
@@ -213,6 +223,8 @@ export function SalarySheetGeneratorView({
 
   // Employee selection (null = all employees in scope selected)
   const [deselectedIds, setDeselectedIds] = useState<Set<string>>(() => new Set());
+  // Submission-only remarks are independent of payroll amounts and moderation notes.
+  const [remarksByScope, setRemarksByScope] = useState<Record<string, EmployeeSheetRemarks>>({});
 
   // Saved Salary Sheets persisted in localStorage
   const [savedSheets, setSavedSheets] = useState<SavedSalarySheetRecord[]>(() =>
@@ -238,6 +250,15 @@ export function SalarySheetGeneratorView({
   const selectedRun = sourceMode !== 'draft'
     ? payrollRuns.find((r) => r.id === sourceMode) || null
     : null;
+
+  const remarksScope = salarySheetRemarksScope(selectedRun?.id, monthValue);
+  const employeeRemarks = remarksByScope[remarksScope];
+  const updateEmployeeRemark = (employeeId: string, value: string) => {
+    setRemarksByScope((prev) => ({
+      ...prev,
+      [remarksScope]: { ...prev[remarksScope], [employeeId]: value },
+    }));
+  };
 
   const activeEntityRecord =
     entityScope !== 'ALL'
@@ -609,15 +630,17 @@ export function SalarySheetGeneratorView({
     const record: SavedSalarySheetRecord = {
       id: `ss-${Date.now()}`,
       title: `${displayEntityName} · ${monthLabel}`,
-      entityScope,
-      monthValue,
+      entityScope: selectedRun?.entityName ?? entityScope,
+      monthValue: selectedRun ? parseMonthLabelToValue(selectedRun.month) || monthValue : monthValue,
       monthLabel,
       payDate: displayPayDate,
-      totalDays,
+      totalDays: selectedRun?.totalDaysInMonth ?? totalDays,
       approvalStatus,
       preparedBy,
       sheetNote,
       selectedEmployeeIds: activeSheetRows.map((r) => r.employeeId),
+      employeeRemarks: snapshotSalarySheetRemarks(employeeRemarks, activeSheetRows.map((r) => r.employeeId)),
+      ...(selectedRun ? { sourceRunId: selectedRun.id } : {}),
       visibleFields: { ...visibleFields },
       rowCount: activeSheetRows.length,
       totalGross: totals.gross,
@@ -633,7 +656,13 @@ export function SalarySheetGeneratorView({
   };
 
   const handleLoadSavedSheet = (saved: SavedSalarySheetRecord) => {
-    setSourceMode('draft');
+    const savedRun = saved.sourceRunId ? payrollRuns.find((run) => run.id === saved.sourceRunId) : undefined;
+    if (saved.sourceRunId && !savedRun) {
+      setUploadMsg('');
+      setUploadErr('The original payroll run for this saved sheet is no longer available.');
+      return;
+    }
+    setSourceMode(savedRun?.id ?? 'draft');
     setEntityScope(saved.entityScope);
     setMonthValue(saved.monthValue);
     setPayDate(saved.payDate);
@@ -642,10 +671,14 @@ export function SalarySheetGeneratorView({
     setPreparedBy(saved.preparedBy);
     setSheetNote(saved.sheetNote);
     setVisibleFields({ ...DEFAULT_VISIBLE_FIELDS, ...saved.visibleFields });
+    const savedScope = salarySheetRemarksScope(savedRun?.id, saved.monthValue);
+    setRemarksByScope((prev) => ({
+      ...prev,
+      [savedScope]: restoreSalarySheetRemarks(prev[savedScope], saved.employeeRemarks, saved.selectedEmployeeIds),
+    }));
     const allowSet = new Set(saved.selectedEmployeeIds);
-    const nextDeselected = new Set(
-      employees.filter((e) => !allowSet.has(e.id)).map((e) => e.id)
-    );
+    const availableIds = savedRun ? savedRun.entries.map((entry) => entry.employeeId) : employees.map((employee) => employee.id);
+    const nextDeselected = new Set(availableIds.filter((id) => !allowSet.has(id)));
     setDeselectedIds(nextDeselected);
     setSavedPanelOpen(false);
     setUploadErr('');
@@ -695,7 +728,10 @@ export function SalarySheetGeneratorView({
       cols.push({ header: 'Total Deductions', value: (r) => r.totalDed, total: totals.totalDed });
     }
     if (visibleFields.net) cols.push({ header: 'Net Payable', value: (r) => r.net, total: totals.net });
-    if (visibleFields.remarks) cols.push({ header: 'Remarks / UTR', value: (r) => r.remarks });
+    if (visibleFields.remarks) cols.push({
+      header: 'Remarks / UTR',
+      value: (r) => formatSalarySheetRemarks(r.remarks, getEmployeeSheetRemark(employeeRemarks, r.employeeId)),
+    });
     if (visibleFields.hikeInfo) {
       cols.push({ header: 'Hike Expected', value: (r) => (r.hasHikeExpectation ? 'Yes' : 'No') });
       cols.push({ header: 'Existing Salary', value: (r) => (r.hasHikeExpectation ? r.existingSalary : '') });
@@ -1480,17 +1516,30 @@ export function SalarySheetGeneratorView({
                           )}
                           {visibleFields.remarks && (
                             <td className="border border-[#cbd5e1] px-2 py-1.5 text-[10.5px] text-[#475569] print:text-[8px]">
-                              <div className="flex items-start justify-between gap-1.5">
-                                <span>{r.remarks}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => openHikeModal(r.employeeId)}
-                                  title="Configure hike expectation & remarks"
-                                  className="print:hidden shrink-0 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#b45309] bg-[#fff4e5] border border-[#f7b97c] hover:bg-[#ffe0b2]"
-                                >
-                                  <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
-                                  <span>Hike</span>
-                                </button>
+                              <div className="space-y-1.5 print:hidden">
+                                <div className="flex items-start justify-between gap-1.5">
+                                  <span className="whitespace-pre-wrap break-words">{r.remarks}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => openHikeModal(r.employeeId)}
+                                    title="Configure hike expectation & remarks"
+                                    className="shrink-0 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold text-[#b45309] bg-[#fff4e5] border border-[#f7b97c] hover:bg-[#ffe0b2]"
+                                  >
+                                    <TrendingUp className="h-2.5 w-2.5" aria-hidden="true" />
+                                    <span>Hike</span>
+                                  </button>
+                                </div>
+                                <textarea
+                                  aria-label={`Remarks for ${r.name}`}
+                                  placeholder="Add remarks"
+                                  rows={2}
+                                  value={getEmployeeSheetRemark(employeeRemarks, r.employeeId)}
+                                  onChange={(e) => updateEmployeeRemark(r.employeeId, e.target.value)}
+                                  className="block w-full min-w-[150px] resize-y rounded-md border border-[#dce2ea] bg-white px-2 py-1.5 text-[12px] text-[#334155] outline-none focus:border-[#0b57d0]"
+                                />
+                              </div>
+                              <div className="hidden whitespace-pre-wrap break-words print:block">
+                                {formatSalarySheetRemarks(r.remarks, getEmployeeSheetRemark(employeeRemarks, r.employeeId))}
                               </div>
                             </td>
                           )}
